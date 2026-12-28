@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  */
 public class DescriptionParameterValueProvider extends CountableParameterValueProvider {
 
-    List<String> regularExpressions = List.of("(\\w,)", "'([^']+)'", "`([^`]+)", "\"([^\"]+)\"");
+    List<String> regularExpressions = List.of("(\\w,)", "'([^']+)'", "`([^`]+)`", "\"([^\"]+)\"");
 
     @Override
     protected Collection<Object> collectValuesFor(LeafParameter leafParameter) {
@@ -39,7 +39,10 @@ public class DescriptionParameterValueProvider extends CountableParameterValuePr
                         value = value.substring(0, value.length() - 1);
                     }
 
-                    foundValues.add(value);
+                    // Quoted words are not values of numbers and booleans
+                    if (leafParameter.isObjectTypeCompliant(value)) {
+                        foundValues.add(value);
+                    }
                 }
             }
         }

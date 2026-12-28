@@ -15,10 +15,9 @@ public class OpenApiIssueWriter {
 
     private static final Logger logger = LogManager.getLogger(OpenApiIssueWriter.class);
 
-    private static final Configuration configuration = Environment.getInstance().getConfiguration();
-
     public static void writeIssue(String message) {
         try {
+            Configuration configuration = Environment.getInstance().getConfiguration();
             File file = new File(configuration.getOutputPath() + configuration.getTestingSessionName());
             file.mkdirs();
             Files.writeString(

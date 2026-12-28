@@ -32,8 +32,6 @@ public class InterParameterDependenciesHelper {
 
     private final Operation operation;
     private final ParameterValueProvider parameterValueProvider;
-    private static final ExtendedRandom random = Environment.getInstance().getRandom();
-
     public InterParameterDependenciesHelper(Operation operation, ParameterValueProvider parameterValueProvider) {
         this.operation = operation;
         this.parameterValueProvider = parameterValueProvider;
@@ -56,17 +54,12 @@ public class InterParameterDependenciesHelper {
                     Matcher matcher = pattern.matcher(statement);
                     if (matcher.find()) {
                         String parameterName = matcher.group(1);
-                        String parameterValue = matcher.group(2);
+                        String parameterValue = removeQuotes(matcher.group(2).trim());
 
                         HashSet<ParameterName> parameterNames = new HashSet<>();
                         parameterNames.add(new ParameterName(parameterName));
                         List<Parameter> parameters = collectRequestParametersWithNames(operation, parameterNames);
 
-                        // Cut out quotes from string values
-                        if (parameterValue.length() > 2 && (parameterValue.startsWith("'") && parameterValue.endsWith("'")) ||
-                                (parameterValue.startsWith("\"") && parameterValue.endsWith("\""))) {
-                            parameterValue = parameterValue.substring(1, parameterValue.length() - 1);
-                        }
 
                         if (!parameters.isEmpty()) {
                             for (Parameter parameter : parameters) {
@@ -74,6 +67,9 @@ public class InterParameterDependenciesHelper {
                                     parameter.addExample(parameterValue);
                                 } else if (isArrayOfLeaves(parameter)) {
                                     ((ArrayParameter) parameter).getReferenceElement().addExample(parameterValue);
+                                    for (Parameter element : ((ArrayParameter) parameter).getElements()) {
+                                        element.addExample(parameterValue);
+                                    }
                                 }
                             }
                         }
@@ -103,22 +99,16 @@ public class InterParameterDependenciesHelper {
                 Matcher matcher = pattern.matcher(requires.getFirst());
                 if (matcher.find()) {
                     String parameterName = matcher.group(1);
-                    String parameterValue = matcher.group(2);
+                    String parameterValue = removeQuotes(matcher.group(2).trim());
 
                     HashSet<ParameterName> parameterNames = new HashSet<>();
                     parameterNames.add(new ParameterName(parameterName));
-                    List<Parameter> conditionParameters = collectRequestParametersWithNames(operation, parameterNames)
-                            .stream().filter(p -> p.getParent() == null || !(p.getParent().getName().equals(p.getName()))).collect(Collectors.toList());
+                    List<Parameter> conditionParameters = collectRequestParametersWithNames(operation, parameterNames);
 
                     if (!conditionParameters.isEmpty()) {
                         for (Parameter parameter : conditionParameters) {
                             if (parameter instanceof LeafParameter) {
 
-                                // Cut out quotes from string values
-                                if (parameterValue.length() > 2 && (parameterValue.startsWith("'") && parameterValue.endsWith("'")) ||
-                                        (parameterValue.startsWith("\"") && parameterValue.endsWith("\""))) {
-                                    parameterValue = parameterValue.substring(1, parameterValue.length() - 1);
-                                }
 
                                 if (((LeafParameter) parameter).getConcreteValue() == null ||
                                         !(((LeafParameter) parameter).getConcreteValue().toString().equals(parameterValue))) {
@@ -133,6 +123,8 @@ public class InterParameterDependenciesHelper {
                                 }
                             }
                         }
+                    } else {
+                        conditionHolds = false;
                     }
                 } else {
                     conditionHolds = false;
@@ -143,8 +135,7 @@ public class InterParameterDependenciesHelper {
             else {
                 HashSet<ParameterName> parameterNames = new HashSet<>();
                 parameterNames.add(new ParameterName(requires.getFirst()));
-                List<Parameter> conditionParameters = collectRequestParametersWithNames(operation, parameterNames)
-                        .stream().filter(p -> p.getParent() == null || !(p.getParent().getName().equals(p.getName()))).collect(Collectors.toList());
+                List<Parameter> conditionParameters = collectRequestParametersWithNames(operation, parameterNames);
                 if (!conditionParameters.isEmpty()) {
                     for (Parameter parameter : conditionParameters) {
                         if (parameter instanceof LeafParameter && ((LeafParameter) parameter).getConcreteValue() == null) {
@@ -174,9 +165,8 @@ public class InterParameterDependenciesHelper {
         for (Set<ParameterName> or : operation.getOr()) {
             List<Parameter> orParameters = collectRequestParametersWithNames(operation, or);
             // If none of the or parameters is set, then set a value for a subset of these parameters
-            if (orParameters.stream().noneMatch(p -> (p instanceof LeafParameter && ((LeafParameter) p).getConcreteValue() != null) ||
-                    (isArrayOfLeaves(p) && ((ArrayParameter) p).getElements().isEmpty()))) {
-                random.nextElement(orParameters).ifPresent(this::setValue);
+            if (filterBySetParameters(orParameters).isEmpty()) {
+                random().nextElement(orParameters).ifPresent(this::setValue);
             }
         }
     }
@@ -187,11 +177,11 @@ public class InterParameterDependenciesHelper {
             List<Parameter> setOnlyOneParameters = filterBySetParameters(onlyOneParameters);
             // In case all parameters are not set, set one of them with value
             if (setOnlyOneParameters.isEmpty() && !onlyOneParameters.isEmpty()) {
-                random.nextElement(onlyOneParameters).ifPresent(this::setValue);
+                random().nextElement(onlyOneParameters).ifPresent(this::setValue);
             }
             // In case more than one parameter is set, just keep one and remove all the others
             else if (setOnlyOneParameters.size() > 1) {
-                setOnlyOneParameters.remove(random.nextElement(setOnlyOneParameters).get());
+                setOnlyOneParameters.remove(random().nextElement(setOnlyOneParameters).get());
                 setOnlyOneParameters.forEach(this::removeValue);
             }
         }
@@ -202,7 +192,7 @@ public class InterParameterDependenciesHelper {
             List<Parameter> allOrNoneParameters = collectRequestParametersWithNames(operation, allOrNone);
             List<Parameter> setAllOrNoneParameters = filterBySetParameters(allOrNoneParameters);
             if (!(setAllOrNoneParameters.isEmpty() || setAllOrNoneParameters.size() == allOrNoneParameters.size())) {
-                boolean allOrNoneChoice = random.nextBoolean(); // true: all, false: none
+                boolean allOrNoneChoice = random().nextBoolean(); // true: all, false: none
                 if (allOrNoneChoice) {
                     for (Parameter parameter : allOrNoneParameters) {
                         if ((parameter instanceof LeafParameter && ((LeafParameter) parameter).getConcreteValue() == null) ||
@@ -222,9 +212,9 @@ public class InterParameterDependenciesHelper {
             List<Parameter> zeroOrOneParameters = collectRequestParametersWithNames(operation, zeroOrOne);
             List<Parameter> setZeroOrOneParameters = filterBySetParameters(zeroOrOneParameters);
             if (setZeroOrOneParameters.size() > 1) {
-                boolean zeroOrOneChoice = random.nextBoolean(); // true: 1, false: 0
+                boolean zeroOrOneChoice = random().nextBoolean(); // true: 1, false: 0
                 if (zeroOrOneChoice) {
-                    setZeroOrOneParameters.remove(random.nextElement(setZeroOrOneParameters).get());
+                    setZeroOrOneParameters.remove(random().nextElement(setZeroOrOneParameters).get());
                 }
                 setZeroOrOneParameters.forEach(this::removeValue);
             }
@@ -237,7 +227,7 @@ public class InterParameterDependenciesHelper {
             Matcher matcher = pattern.matcher(statement);
             if (matcher.find()) {
                 String parameterName = matcher.group(1).trim();
-                String parameterValue = matcher.group(2);
+                String parameterValue = removeQuotes(matcher.group(2).trim());
 
                 HashSet<ParameterName> parameterNames = new HashSet<>();
                 parameterNames.add(new ParameterName(parameterName));
@@ -247,11 +237,6 @@ public class InterParameterDependenciesHelper {
                     if (parameter instanceof LeafParameter) {
                         try {
 
-                            // Cut out quotes from string values
-                            if (parameterValue.length() > 2 && (parameterValue.startsWith("'") && parameterValue.endsWith("'")) ||
-                                    (parameterValue.startsWith("\"") && parameterValue.endsWith("\""))) {
-                                parameterValue = parameterValue.substring(1, parameterValue.length() - 1);
-                            }
 
                             LeafParameter leafParameter = (LeafParameter) parameter;
 
@@ -296,7 +281,7 @@ public class InterParameterDependenciesHelper {
 
                     // Add values, only if no values are present
                     if (arrayParameter.getElements().isEmpty()) {
-                        int n = random.nextShortLength(arrayParameter.getMinItems(), arrayParameter.getMaxItems());
+                        int n = random().nextShortLength(arrayParameter.getMinItems(), arrayParameter.getMaxItems());
 
                         // No elements are not accepted
                         if (n == 0) {
@@ -305,8 +290,8 @@ public class InterParameterDependenciesHelper {
 
                         for (int i = 0; i < n; i++) {
                             LeafParameter newLeaf = (LeafParameter) arrayParameter.getReferenceElement().deepClone();
-                            newLeaf.setValueWithProvider(parameterValueProvider);
                             arrayParameter.addElement(newLeaf);
+                            newLeaf.setValueWithProvider(parameterValueProvider);
                         }
                     }
                 }
@@ -320,7 +305,7 @@ public class InterParameterDependenciesHelper {
             Matcher matcher = pattern.matcher(statement);
             if (matcher.find()) {
                 String parameterName = matcher.group(1).trim();
-                String parameterValue = matcher.group(2);
+                String parameterValue = removeQuotes(matcher.group(2).trim());
 
                 HashSet<ParameterName> parameterNames = new HashSet<>();
                 parameterNames.add(new ParameterName(parameterName));
@@ -328,35 +313,22 @@ public class InterParameterDependenciesHelper {
 
                 for (Parameter parameter : conditionParameters) {
                     if (parameter instanceof LeafParameter) {
-                        try {
+                        LeafParameter leafParameter = (LeafParameter) parameter;
+                        Object value = leafParameter.getConcreteValue();
 
-                            // Cut out quotes from string values
-                            if (parameterValue.length() > 2 && (parameterValue.startsWith("'") && parameterValue.endsWith("'")) ||
-                                    (parameterValue.startsWith("\"") && parameterValue.endsWith("\""))) {
-                                parameterValue = parameterValue.substring(1, parameterValue.length() - 1);
-                            }
-
-                            LeafParameter leafParameter = (LeafParameter) parameter;
-
-                            // If the value is the one in the statement, change the value
-                            if (leafParameter.getConcreteValue() == null || leafParameter.getConcreteValue().toString().equals(parameterValue)) {
-
-                                String newValue = parameterValue;
-
-                                // Generate a new value, different from the one in the statement (100 attempts)
-                                for (int i = 0; i < 100 || newValue.equals(parameterValue); i++) {
-                                    try {
-                                        newValue = parameterValueProvider.provideValueFor(leafParameter).toString();
-                                    } catch (ValueNotAvailableException e) {
-                                        logger.warn("Could not retrieve a value for parameter {}", leafParameter);
-                                    }
+                        // If the value is the one in the statement, generate a different value (100 attempts)
+                        for (int i = 0; i < 100 && (value == null || isSameValue(value, parameterValue)); i++) {
+                            try {
+                                value = parameterValueProvider.provideValueFor(leafParameter).getSecond();
+                                if (value instanceof LeafParameter) {
+                                    value = ((LeafParameter) value).getConcreteValue();
                                 }
-
-                                Object castedValue = ObjectHelper.castToParameterValueType(parameterValue, leafParameter.getType());
-                                leafParameter.setValueManually(castedValue);
+                            } catch (ValueNotAvailableException e) {
+                                logger.warn("Could not retrieve a value for parameter {}", leafParameter);
                             }
-                        } catch (ClassCastException e) {
-                            logger.warn("Could not cast value from IPD.");
+                        }
+                        if (value != null) {
+                            leafParameter.setValueManually(value);
                         }
                     } else if (isArrayOfLeaves(parameter)) {
 
@@ -394,6 +366,7 @@ public class InterParameterDependenciesHelper {
 
     /**
      * Given a set of parameter names, returns a list with the actual parameter elements with the corresponding names.
+     * The elements of arrays, that have the name of the array, are not included.
      * @param parameterNames a set of parameter names.
      * @return a list of the corresponding parameters.
      */
@@ -402,7 +375,8 @@ public class InterParameterDependenciesHelper {
 
         // At the moment, we only support leaves and arrays of leaves
         return operation.getAllRequestParameters().stream()
-                .filter(p -> parameterNames.contains(p.getName()) && (isLeaf(p) || isArrayOfLeaves(p)))
+                .filter(p -> parameterNames.contains(p.getName()) && (isLeaf(p) || isArrayOfLeaves(p)) &&
+                        !(p.getParent() instanceof ArrayParameter && p.getParent().getName().equals(p.getName())))
                 .collect(Collectors.toList());
     }
 
@@ -418,6 +392,23 @@ public class InterParameterDependenciesHelper {
                 .filter(p -> (p instanceof LeafParameter && ((LeafParameter) p).getConcreteValue() != null) ||
                         (isArrayOfLeaves(p) && !((ArrayParameter) p).getElements().isEmpty()))
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Numbers are the same also if written differently, e.g., 5 and 5.0.
+     */
+    private static boolean isSameValue(Object value, String expected) {
+        if (value instanceof Number) {
+            try {
+                return ((Number) value).doubleValue() == Double.parseDouble(expected);
+            } catch (NumberFormatException ignored) {}
+        }
+        return value.toString().equals(expected);
+    }
+
+    private static String removeQuotes(String value) {
+        return value.length() > 1 && ((value.startsWith("'") && value.endsWith("'")) ||
+                (value.startsWith("\"") && value.endsWith("\""))) ? value.substring(1, value.length() - 1) : value;
     }
 
     public void setValue(Parameter parameter) {
@@ -439,5 +430,12 @@ public class InterParameterDependenciesHelper {
         } else if (isArrayOfLeaves(parameter)) {
             ((ArrayParameter) parameter).clearElements();
         }
+    }
+
+    /**
+     * Not stored in a field, because the environment can be set up again after this class is loaded.
+     */
+    private static ExtendedRandom random() {
+        return Environment.getInstance().getRandom();
     }
 }

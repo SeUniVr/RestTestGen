@@ -56,146 +56,36 @@ public class TestOpenApiParser {
         assertTrue(norm.contains(new NormalizedParameterName("Statu")));
     }
 
-    @Disabled("Enable after parser is implemented")
     @Test
-    public void testParameterAttributesNormalization() throws IOException, NoSuchFieldException, IllegalAccessException, NoSuchMethodException, InvocationTargetException {
-        /*logger.info("Test normalization of parameters declared at path item level");
-
-        OpenApiParser openAPIParser = new OpenApiParser(ApiUnderTest.loadTestApiFromFile("common-parameters"));
-
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        Helper.invokeParserMethod(openAPIParser, "expandOpenApiRefs");
-        Helper.invokeParserMethod(openAPIParser, "unfoldPathSharedParameters");
-
-        File solvedSpecification = new File("apis/.test-apis/common-parameters/specifications/normalized.json");
-
-        Map<String, Object> parsed = Helper.getParserMap(openAPIParser);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(parsed, rightMap);*/
+    public void testInvalidSpecifications() throws IOException {
+        for (String name : List.of("not-a-json", "not-a-spec", "no-valid-server")) {
+            ApiUnderTest api = ApiUnderTest.loadTestApiFromFile(name);
+            assertThrows(InvalidOpenApiException.class, () -> OpenApiParser.parse(api), name);
+        }
     }
 
-    @Disabled("Enable after parser is implemented")
     @Test
-    public void testParameterRequiredNormalization() throws IOException, InvocationTargetException, IllegalAccessException, NoSuchMethodException, NoSuchFieldException {
-        /*logger.info("Test normalization of required attribute declared as list of names in objects");
-
-        OpenApiParser openAPIParser = new OpenApiParser(ApiUnderTest.loadTestApiFromFile("required"));
-
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        Helper.invokeParserMethod(openAPIParser, "expandOpenApiRefs");
-        Helper.invokeParserMethod(openAPIParser, "unfoldRequiredAttributes");
-
-        File solvedSpecification = new File("apis/.test-apis/required/specifications/solved.json");
-
-        Map<String, Object> parsed = Helper.getParserMap (openAPIParser);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(rightMap, parsed);*/
+    public void testServerVariables() throws IOException {
+        ApiUnderTest api = ApiUnderTest.loadTestApiFromFile("recursive-ref");
+        api.setSpecificationFileName("../../../../src/test/resources/specifications/awsMigrationHub.json");
+        assertEquals("http://mgh.us-east-1.amazonaws.com", OpenApiParser.parse(api).getDefaultServer().toString());
     }
 
-    @Disabled("Enable after parser is implemented")
     @Test
-    public void testParsingErrors() throws NoSuchMethodException, IOException {
-        /*logger.info("Test right exceptions are thrown by parser.");
+    public void testParsingOfRealSpecifications() throws IOException {
+        for (String name : List.of("realworld", "atmosphere", "apis-guru", "billingo", "circleci", "configcat",
+                "docker-engine", "exavault", "postman", "google-calendar", "justeat-uk")) {
+            ApiUnderTest api = ApiUnderTest.loadTestApiFromFile(name);
+            OpenApi openApi = OpenApiParser.parse(api);
 
-        assertThrows(NullPointerException.class, () -> new OpenApiParser((ApiUnderTest) null));
-
-        assertThrows(CannotParseOpenApiException.class, () ->
-                new OpenApiParser(ApiUnderTest.loadTestApiFromFile("not-a-json"))
-        );
-
-        assertThrows(InvalidOpenApiException.class, () ->
-                new OpenApiParser(ApiUnderTest.loadTestApiFromFile("not-a-spec")).parse()
-        );
-
-        assertThrows(InvalidOpenApiException.class, () ->
-                new OpenApiParser(ApiUnderTest.loadTestApiFromFile("no-valid-server")).parse()
-        );
-
-        assertDoesNotThrow(() -> new OpenApiParser(ApiUnderTest.loadTestApiFromFile("no-valid-server")));
-        OpenApiParser openAPIParser = new OpenApiParser(ApiUnderTest.loadTestApiFromFile("no-valid-server"));
-        Method getElementByRef = OpenApiParser.class.getDeclaredMethod("getElementCloneByRef", String.class);
-        getElementByRef.setAccessible(true);
-        assertDoesNotThrow(() -> getElementByRef.invoke(openAPIParser, "#/components/schemas/ASchema"));
-        // Need to check for InvocationTargetException since it blocks InvalidOpenAPIException
-        assertThrows(InvocationTargetException.class,
-                () -> getElementByRef.invoke(openAPIParser, "#/components/schemas/BSchema"));*/
-    }
-
-    @Disabled("Enable after parser is implemented")
-    @Test
-    public void testTypeInference() throws IOException, NoSuchFieldException, IllegalAccessException {
-        /*logger.info("Test specification type inference");
-        OpenApiParser openApiParser = new OpenApiParser(ApiUnderTest.loadTestApiFromFile("type-inference"));
-        openApiParser.parse();
-
-        File solvedSpecification = new File("apis/.test-apis/type-inference/specifications/solved.json");
-        Map<String, Object> parsed = Helper.getParserMap(openApiParser);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(rightMap, parsed);*/
-    }
-
-    @Disabled("Enable after parser is implemented")
-    @Test
-    public void test20Spec() throws InvalidOpenApiException, IOException {
-        /*List<String> testApisWildcards = new LinkedList<>(Arrays.asList(
-                "realworld",
-                "atmosphere",
-                "apis-guru",
-                //"zoom",
-                //"gitlab-3-trimmed",
-                //"whois",
-                //"powertools",
-                //"jira",
-                //"bbc-nitro", // too long processing time
-                //"bigred", // recursion found -> causes a NullPointerException
-                "billingo",
-                //"bitbucket", // recursion found
-                //"ibm-containers",
-                "circleci",
-                "configcat",
-                "docker-engine",
-                "exavault",
-                //"gambitcomm", // response as json, but with type string (line 88)
-                //"github",
-                "postman",
-                "google-calendar",
-                "kubernetes",
-                "justeat-uk"));
-
-        for (String wildcard : testApisWildcards) {
-
-            ApiUnderTest apiUnderTest = ApiUnderTest.loadTestApiFromFile(wildcard);
-
-            logger.info("Testing {}.", apiUnderTest.getName());
-
-            try {
-                OpenApiParser openApiParser = new OpenApiParser(apiUnderTest);
-                openApiParser.parseOld();
-
-                File outSpec = new File("./apis/.test-apis/" + wildcard + "/specifications/solved.json"); // The folders have to exist
-                //Helper.writeJSON(outSpec.getAbsolutePath(), Helper.getParserMap(openApiParser));
-
-                Map<String, Object> parsed = Helper.getParserMap(openApiParser);
-                Gson gson = new Gson();
-                Reader reader = Files.newBufferedReader(Paths.get(outSpec.getAbsolutePath()));
-                Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-                assertEquals(rightMap, parsed);
-
-            } catch (NoSuchFieldException | IllegalAccessException | IOException e) {
-                logger.error("Specification {} not usable. {}.", wildcard, e.getMessage().substring(0, 100) );
+            // Each method of each path is an operation
+            int expected = 0;
+            Map<String, Map<String, Object>> paths = (Map<String, Map<String, Object>>) Helper.getJSONMap(api.getComputedJsonSpecificationPath()).get("paths");
+            for (Map<String, Object> path : paths.values()) {
+                expected += (int) path.keySet().stream()
+                        .filter(Set.of("get", "post", "put", "patch", "delete", "head", "options", "trace")::contains).count();
             }
-
-        }*/
+            assertEquals(expected, openApi.getOperations().size(), name);
+        }
     }
-
 }

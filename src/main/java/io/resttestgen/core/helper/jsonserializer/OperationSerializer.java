@@ -8,7 +8,6 @@ import io.resttestgen.core.datatype.parameter.combined.OneOfParameter;
 import io.resttestgen.core.datatype.parameter.leaves.*;
 import io.resttestgen.core.datatype.parameter.structured.ArrayParameter;
 import io.resttestgen.core.datatype.parameter.structured.ObjectParameter;
-import io.resttestgen.core.datatype.parameter.structured.StructuredParameter;
 import io.resttestgen.core.openapi.Operation;
 import kotlin.Pair;
 
@@ -129,12 +128,12 @@ public class OperationSerializer implements JsonSerializer<Operation> {
     private static class RequestBody {
 
         private final String description;
-        private final Map<String, Map<String, StructuredParameter>> content = new HashMap<>();
+        private final Map<String, Map<String, Parameter>> content = new HashMap<>();
         private final Boolean required;
 
         public RequestBody(Operation operation) {
             this.description = operation.getRequestBodyDescription().isEmpty() ? null : operation.getRequestBodyDescription();
-            Map<String, StructuredParameter> schema = new HashMap<>();
+            Map<String, Parameter> schema = new HashMap<>();
             schema.put("schema", operation.getRequestBody());
             this.content.put(operation.getRequestContentType(), schema);
             if (operation.getRequestBody() != null && operation.getRequestBody().isRequired()) {
@@ -148,10 +147,10 @@ public class OperationSerializer implements JsonSerializer<Operation> {
     private static class Response {
 
         private String description = "Response description currently not supported by RestTestGen.";
-        private Map<String, Map<String, StructuredParameter>> content = new HashMap<>();
+        private Map<String, Map<String, Parameter>> content = new HashMap<>();
 
-        public Response(StructuredParameter responseBody) {
-            Map<String, StructuredParameter> schema = new HashMap<>();
+        public Response(Parameter responseBody) {
+            Map<String, Parameter> schema = new HashMap<>();
             schema.put("schema", responseBody);
             content.put("application/json", schema);
         }

@@ -27,7 +27,7 @@ public class RuleDeserializer implements JsonDeserializer<Rule> {
         JsonArray parameterNamesArray = ruleObject.get("parameterNames").getAsJsonArray();
         for (int i = 0; i < parameterNamesArray.size(); i++) {
             ParameterName tempParameterName = gson.fromJson(parameterNamesArray.get(i), ParameterName.class);
-            parameterNames.add(parameterName);
+            parameterNames.add(tempParameterName);
             if (i == 0) {
                 parameterName = tempParameterName;
             }
@@ -51,6 +51,10 @@ public class RuleDeserializer implements JsonDeserializer<Rule> {
             case FORMAT:
                 return new FormatRule(parameterName, gson.fromJson(ruleObject.get("format"), ParameterTypeFormat.class));
             case MAXIMUM:
+                // Minimum rules had this type before v26.12
+                if (ruleObject.has("minimum")) {
+                    return new MinimumRule(parameterName, gson.fromJson(ruleObject.get("minimum"), Double.class));
+                }
                 return new MaximumRule(parameterName, gson.fromJson(ruleObject.get("maximum"), Double.class));
             case MINIMUM:
                 return new MinimumRule(parameterName, gson.fromJson(ruleObject.get("minimum"), Double.class));

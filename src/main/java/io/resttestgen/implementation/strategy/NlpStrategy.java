@@ -2,16 +2,19 @@ package io.resttestgen.implementation.strategy;
 
 import com.google.common.collect.Sets;
 import io.resttestgen.boot.Configuration;
+import io.resttestgen.boot.InvalidConfigurationException;
 import io.resttestgen.core.Environment;
 import io.resttestgen.core.datatype.rule.Rule;
 import io.resttestgen.core.helper.RuleExtractorProxy;
 import io.resttestgen.core.openapi.Operation;
 import io.resttestgen.core.testing.Strategy;
+import io.resttestgen.core.testing.StrategyConfiguration;
 import io.resttestgen.core.testing.TestRunner;
 import io.resttestgen.core.testing.TestSequence;
 import io.resttestgen.implementation.fuzzer.NominalFuzzer;
 import io.resttestgen.implementation.helper.RulesCombinationHelper;
 import io.resttestgen.implementation.operationssorter.GraphBasedOperationsSorter;
+import io.resttestgen.implementation.strategy.configuration.NlpStrategyConfiguration;
 import io.resttestgen.implementation.writer.ReportWriter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -32,6 +35,8 @@ public class NlpStrategy extends Strategy {
     private static final long MAX_SECONDS_PER_OPERATION = 180;
     private static final int MAX_ATTEMPTS_PER_COMBINATION = 500;
 
+    private final NlpStrategyConfiguration config = StrategyConfiguration.loadConfiguration(NlpStrategyConfiguration.class);
+
     // Validation results
     private static final Map<Operation, List<Rule>> rulesFromNlp = new HashMap<>();
     private static final Map<Operation, List<Rule>> coarseValidatedRules = new HashMap<>();
@@ -45,10 +50,13 @@ public class NlpStrategy extends Strategy {
     @Override
     public void start() {
 
+        RuleExtractorProxy.setBaseUrl(config.getRuleExtractorUrl());
+
         // Check if the rule generator is online
         if (!RuleExtractorProxy.isOnline()) {
-            logger.error("Rule Extractor is not reachable. Make sure you ran the Rule Extractor, and it is reachable at the URL specified in the RuleExtractorProxy class.");
-            return;
+            throw new InvalidConfigurationException("Rule Extractor is not reachable at " + RuleExtractorProxy.getBaseUrl() +
+                    ". Make sure it is running, or set its address with ruleExtractorUrl in strategy-config.yml, or with the " +
+                    "environment variable RULE_EXTRACTOR_URL.");
         }
 
         // Process descriptions in the specification
@@ -66,7 +74,7 @@ public class NlpStrategy extends Strategy {
         GraphBasedOperationsSorter sorter = new GraphBasedOperationsSorter();
         sorter.setMaximumAttempts(2);
 
-        while (!sorter.isEmpty()) {
+        while (!sorter.isEmpty() && !isTimeOver()) {
 
             logger.info("Operations remaining: {}", sorter.getQueueSize());
 
@@ -94,7 +102,7 @@ public class NlpStrategy extends Strategy {
             else {
 
                 // Continue validation till the operation time budget is over
-                while (Instant.now().getEpochSecond() - operationValidationStartTime < MAX_SECONDS_PER_OPERATION) {
+                while (Instant.now().getEpochSecond() - operationValidationStartTime < MAX_SECONDS_PER_OPERATION && !isTimeOver()) {
 
                     logger.info("Validating combination: {}", combination);
 
@@ -199,7 +207,7 @@ public class NlpStrategy extends Strategy {
 
         // Apply rules to specification and export it
         for (Operation operation : Environment.getInstance().getOpenAPI().getOperations()) {
-            List<Rule> rulesToApply = fineValidatedRules.get(operation);
+            List<Rule> rulesToApply = fineValidatedRules.getOrDefault(operation, new LinkedList<>()); // Not validated if the time is over
             logger.info("Applying rules to operation {}: {}", operation, rulesToApply);
             operation.applyRules(rulesToApply);
         }

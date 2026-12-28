@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 public abstract class LeafParameter extends Parameter {
@@ -29,6 +30,10 @@ public abstract class LeafParameter extends Parameter {
     protected boolean resourceIdentifier = false;
     protected boolean inferredResourceIdentifier = false;
 
+    // JSON path of a leaf separated from its container, null for the other leaves
+    private String detachedJsonPath = null;
+    private int detachedParentHash = 0;
+
     public LeafParameter(Map<String, Object> parameterMap, String name) {
         super(parameterMap, name);
         if (parameterMap.containsKey("x-crudResourceIdentifier")) {
@@ -38,6 +43,8 @@ public abstract class LeafParameter extends Parameter {
 
     protected LeafParameter(LeafParameter other) {
         super(other);
+        detachedJsonPath = other.detachedJsonPath;
+        detachedParentHash = other.detachedParentHash;
         value = ObjectHelper.deepCloneObject(other.value);
         valueSource = other.valueSource;
         resourceIdentifier = other.resourceIdentifier;
@@ -111,14 +118,9 @@ public abstract class LeafParameter extends Parameter {
             encodedValue = URLEncoder.encode(encodedValue, StandardCharsets.UTF_8);
         }
 
-        // Remove slashes in path parameters
-        if (this.getLocation() == ParameterLocation.PATH) {
-            encodedValue = encodedValue.replaceAll("/", "").replaceAll("\\\\", "");
-        }
-
-        // If numeric value (double) is integer (not decimal), convert it to long to prevent the printing of .0
-        if (getConcreteValue() instanceof Double && ((Double) getConcreteValue()) % 1 == 0) {
-            encodedValue = Long.toString(((Double) getConcreteValue()).longValue());
+        // Prevent the printing of .0
+        if (getConcreteValue() instanceof Double) {
+            encodedValue = ObjectHelper.toStringWithoutDecimals(getConcreteValue());
         }
 
         switch (style) {
@@ -191,6 +193,19 @@ public abstract class LeafParameter extends Parameter {
 
     }
 
+    /**
+     * Copies the value of another parameter, and the provider it comes from.
+     * @param other the parameter with the value to copy.
+     */
+    public void copyValueFrom(LeafParameter other) {
+        if (getOperation() != null && getOperation().isReadOnly()) {
+            throw new EditReadOnlyOperationException(getOperation());
+        }
+
+        this.value = ObjectHelper.deepCloneObject(other.value);
+        this.valueSource = other.valueSource;
+    }
+
     public void removeValue() {
         if (getOperation() != null && getOperation().isReadOnly()) {
             throw new EditReadOnlyOperationException(getOperation());
@@ -208,7 +223,7 @@ public abstract class LeafParameter extends Parameter {
         String thisJsonPath = "['" + this.getName() + "']";
 
         if (getParent() == null) {
-            return "$" + thisJsonPath;
+            return detachedJsonPath != null ? detachedJsonPath : "$" + thisJsonPath;
         } else if (getParent() instanceof ArrayParameter) {
 
             // If this is the referenceElement of the array, return index = -1
@@ -217,8 +232,8 @@ public abstract class LeafParameter extends Parameter {
             }
 
             // If this is an element of the array, return its index
-            else if (((ArrayParameter) getParent()).getElements().contains(this)) {
-                return getParent().getJsonPath() + "[" + ((ArrayParameter) getParent()).getElements().indexOf(this) + "]";
+            else if (((ArrayParameter) getParent()).indexOf(this) != -1) {
+                return getParent().getJsonPath() + "[" + ((ArrayParameter) getParent()).indexOf(this) + "]";
             }
 
             // If this is not contained in the array, return null
@@ -230,6 +245,42 @@ public abstract class LeafParameter extends Parameter {
         }
     }
 
+
+    /**
+     * Separates the leaf from the array or object that contains it, so that the container can be freed also if the leaf is
+     * still used (e.g., by the dictionary). The leaf keeps its operation.
+     * @param jsonPath the JSON path of the leaf in the container.
+     */
+    public void detach(String jsonPath) {
+        if (getParent() != null) {
+            detachedParentHash = getParent().hashCode();
+            detachedJsonPath = jsonPath;
+            setParent(null);
+        }
+    }
+
+    /**
+     * Detached leaves are compared as if they still were in their container.
+     */
+    @Override
+    public boolean equals(Object o) {
+        if (!super.equals(o)) {
+            return false;
+        }
+        LeafParameter other = (LeafParameter) o;
+        return (detachedJsonPath == null && other.detachedJsonPath == null) || !hasContainer() || !other.hasContainer() ||
+                Objects.equals(getNormalizedName(), other.getNormalizedName());
+    }
+
+    @Override
+    public int hashCode() {
+        return detachedJsonPath == null ? super.hashCode() :
+                Objects.hash(getName(), getType(), getLocation(), detachedParentHash, getOperation());
+    }
+
+    private boolean hasContainer() {
+        return getParent() != null || detachedJsonPath != null;
+    }
 
     public boolean isResourceIdentifier() {
         return resourceIdentifier;

@@ -1,0 +1,170 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "Examples that look like schemas",
+    "version": "1.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080"
+    }
+  ],
+  "paths": {
+    "/items": {
+      "post": {
+        "operationId": "addItem",
+        "parameters": [
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "minLength": 2
+            },
+            "examples": {
+              "first": {
+                "value": {
+                  "items": [
+                    "a"
+                  ],
+                  "properties": {
+                    "a": {
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "a"
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "example": {
+                      "items": [
+                        "a"
+                      ],
+                      "properties": {
+                        "a": {
+                          "minimum": 1
+                        }
+                      },
+                      "required": [
+                        "a"
+                      ]
+                    }
+                  },
+                  "other": {
+                    "default": {
+                      "items": [
+                        "a"
+                      ],
+                      "properties": {
+                        "a": {
+                          "minimum": 1
+                        }
+                      },
+                      "required": [
+                        "a"
+                      ]
+                    },
+                    "enum": [
+                      {
+                        "items": [
+                          "a"
+                        ],
+                        "properties": {
+                          "a": {
+                            "minimum": 1
+                          }
+                        },
+                        "required": [
+                          "a"
+                        ]
+                      }
+                    ]
+                  },
+                  "example": {
+                    "properties": {
+                      "inner": {
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "inner"
+                    ]
+                  },
+                  "default": {
+                    "items": {
+                      "minLength": 1
+                    }
+                  },
+                  "properties": {
+                    "properties": {
+                      "inner": {
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "inner"
+                    ]
+                  }
+                },
+                "required": [
+                  "data",
+                  "example"
+                ]
+              },
+              "example": {
+                "data": {
+                  "items": [
+                    "a"
+                  ],
+                  "properties": {
+                    "a": {
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "a"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "minimum": 1
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

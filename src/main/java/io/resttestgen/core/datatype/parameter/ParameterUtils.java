@@ -131,6 +131,20 @@ public class ParameterUtils {
 
 
     /**
+     * Merges two parameters. If at least one is a combined schema, the result is an allOf of the two.
+     * @return the merged parameter.
+     */
+    static public Parameter merge(@NotNull Parameter first, @NotNull Parameter second) {
+        Parameter merged = second instanceof CombinedSchemaParameter ? second.merge(first) : first.merge(second);
+        merged.mergeAccessMode(first);
+        merged.mergeAccessMode(second);
+        if (!(merged instanceof CombinedSchemaParameter)) {
+            second.getExamples().forEach(merged::addExample);
+        }
+        return merged;
+    }
+
+    /**
      * Returns a collection containing the combined schemas in the parameter element and underlying elements.
      * @return the collection of combined schemas in the parameter
      */

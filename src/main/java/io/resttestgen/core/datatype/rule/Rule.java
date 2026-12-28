@@ -2,12 +2,17 @@ package io.resttestgen.core.datatype.rule;
 
 import io.resttestgen.core.datatype.ParameterName;
 import io.resttestgen.core.datatype.parameter.Parameter;
+import io.resttestgen.core.datatype.parameter.attributes.ParameterType;
+import io.resttestgen.core.datatype.parameter.leaves.LeafParameter;
+import io.resttestgen.core.datatype.parameter.leaves.NumberParameter;
 import io.resttestgen.core.datatype.parameter.structured.ArrayParameter;
 import io.resttestgen.core.openapi.Operation;
 import io.resttestgen.core.testing.TestResult;
 import io.resttestgen.core.testing.TestRunner;
 import io.resttestgen.core.testing.TestSequence;
+import io.resttestgen.core.testing.parametervalueprovider.ParameterValueProviderCachedFactory;
 import io.resttestgen.implementation.oracle.StatusCodeOracle;
+import io.resttestgen.implementation.parametervalueprovider.ParameterValueProviderType;
 import kotlin.Pair;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -20,10 +25,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 public abstract class Rule {
-    private final Logger logger = LogManager.getLogger(Rule.class);
+    private static final Logger logger = LogManager.getLogger(Rule.class);
     protected final RuleType ruleType;
     protected final HashSet<ParameterName> parameterNames = new HashSet<>();
-    protected static final TestRunner testRunner = TestRunner.getInstance();
     protected static final StatusCodeOracle statusCodeOracle = new StatusCodeOracle();
 
     public Rule(RuleType type, ParameterName parameterName) {
@@ -138,7 +142,7 @@ public abstract class Rule {
 
     protected TestResult playSequence(TestSequence sequence) {
         TestSequence clonedSequence = sequence.deepClone().reset();
-        testRunner.run(clonedSequence);
+        TestRunner.getInstance().run(clonedSequence);
         return statusCodeOracle.assertTestSequence(clonedSequence);
     }
 
@@ -161,8 +165,29 @@ public abstract class Rule {
         return parameters;
     }
 
+    /**
+     * Sets integers without decimals, that APIs could reject.
+     */
+    protected static void setNumber(NumberParameter parameter, double value) {
+        if (parameter.getType() == ParameterType.INTEGER) {
+            parameter.setValueManually((long) value);
+        } else {
+            parameter.setValueManually(value);
+        }
+    }
+
+    /**
+     * Sets n elements with a value: those without are not sent.
+     */
+    protected static void setElements(ArrayParameter array, int n) {
+        array.clearElements();
+        array.addReferenceElements(n);
+        array.getElements().stream().filter(e -> e instanceof LeafParameter).map(e -> (LeafParameter) e).filter(e -> !e.isSet())
+                .forEach(e -> e.setValueWithProvider(ParameterValueProviderCachedFactory.getParameterValueProvider(ParameterValueProviderType.RANDOM)));
+    }
+
     protected boolean executeFineValidationTestSequence(TestSequence fineValidationTestSequence) {
-        testRunner.run(fineValidationTestSequence);
+        TestRunner.getInstance().run(fineValidationTestSequence);
         return fineValidationTestSequence.isExecuted() && (fineValidationTestSequence.getFirst().getResponseStatusCode().isSuccessful() ||
                 fineValidationTestSequence.getFirst().getResponseStatusCode().isServerError());
     }

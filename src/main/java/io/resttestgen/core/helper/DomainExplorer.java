@@ -24,14 +24,17 @@ public class DomainExplorer {
         long upperBound = Long.MAX_VALUE;
 
         int iterations = 0;
-        while (iterations < MAX_ITERATIONS_ON_DOMAIN && lowerBound < upperBound) {
+        while (iterations < MAX_ITERATIONS_ON_DOMAIN && lowerBound <= upperBound) {
             iterations++;
             long middleValue = getMiddleValue(lowerBound, upperBound);
 
             parameter.setValueManually(middleValue);
             if (playSequence(sequence).isPass()) {
-                lowerBound = middleValue + 1;
                 newMaximum = middleValue;
+                if (middleValue == Long.MAX_VALUE) {
+                    break;
+                }
+                lowerBound = middleValue + 1;
             } else {
                 upperBound = middleValue - 1;
             }
@@ -51,14 +54,17 @@ public class DomainExplorer {
         long upperBound =  startingNumber.longValue();
 
         int iterations = 0;
-        while (iterations < MAX_ITERATIONS_ON_DOMAIN && lowerBound < upperBound) {
+        while (iterations < MAX_ITERATIONS_ON_DOMAIN && lowerBound <= upperBound) {
             iterations++;
             long middleValue = getMiddleValue(lowerBound, upperBound);
 
             parameter.setValueManually(middleValue);
             if (playSequence(sequence).isPass()) {
-                upperBound = middleValue - 1;
                 newMinimum = middleValue;
+                if (middleValue == Long.MIN_VALUE) {
+                    break;
+                }
+                upperBound = middleValue - 1;
             } else {
                 lowerBound = middleValue + 1;
             }

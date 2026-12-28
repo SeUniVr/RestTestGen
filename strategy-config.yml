@@ -1,2 +1,4 @@
 NominalAndErrorStrategy:
-  timeBudget: 3600
+  numberOfSequences: 20
+NlpStrategy:
+  ruleExtractorUrl: http://localhost:4000

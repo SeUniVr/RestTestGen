@@ -133,20 +133,28 @@ public class ObjectHelper {
         return (Boolean) o;
     }
 
-    public static Integer castToInteger(Object o) throws ClassCastException {
+    /**
+     * Converts a whole number to an Integer or, if it does not fit 32 bits, to a Long.
+     * @return the converted number.
+     */
+    public static Number castToInteger(Object o) throws ClassCastException {
         if (o == null) {
             throw new ClassCastException();
         }
 
         if (o instanceof String) {
             try {
-                return Integer.parseInt((String) o);
+                long value = Long.parseLong((String) o);
+                if (value == (int) value) {
+                    return (int) value;
+                }
+                return value;
             } catch (NumberFormatException e) {
                 throw new ClassCastException();
             }
         }
 
-        return (Integer) o;
+        return o instanceof Long ? (Long) o : (Number) (Integer) o;
     }
 
     public static Number castToNumber(Object o) throws ClassCastException {
@@ -194,10 +202,21 @@ public class ObjectHelper {
         if (String.class.isAssignableFrom(o.getClass()) ||
                 Number.class.isAssignableFrom(o.getClass()) ||
                 Boolean.class.isAssignableFrom(o.getClass())) {
-            return o.toString();
+            return toStringWithoutDecimals(o);
         }
 
         throw new ClassCastException();
+    }
+
+    /**
+     * Converts a value to string. Numbers without decimal digits, parsed as double, are written without the .0, unless
+     * they are too big for a long.
+     */
+    public static String toStringWithoutDecimals(Object o) {
+        if (o instanceof Double && (Double) o % 1 == 0 && Math.abs((Double) o) < Long.MAX_VALUE) {
+            return Long.toString(((Double) o).longValue());
+        }
+        return o.toString();
     }
 
     public static Number tryCastToStrictNumber(String value) {

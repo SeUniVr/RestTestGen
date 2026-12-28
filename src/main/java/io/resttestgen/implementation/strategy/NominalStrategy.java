@@ -32,7 +32,7 @@ public class NominalStrategy extends Strategy {
 
         // According to the order provided by the graph, execute the nominal fuzzer
         OperationsSorter sorter = new GraphBasedOperationsSorter();
-        while (!sorter.isEmpty()) {
+        while (!sorter.isEmpty() && !isTimeOver()) {
             Operation operationToTest = sorter.getFirst();
             logger.debug("Testing operation " + operationToTest);
             NominalFuzzer nominalFuzzer = new NominalFuzzer(operationToTest);
@@ -40,6 +40,9 @@ public class NominalStrategy extends Strategy {
             List<TestSequence> nominalSequences = nominalFuzzer.generateTestSequences(50);
 
             for (TestSequence testSequence : nominalSequences) {
+                if (isTimeOver()) {
+                    break;
+                }
 
                 // Run test sequence
                 TestRunner testRunner = TestRunner.getInstance();

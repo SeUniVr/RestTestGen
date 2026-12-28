@@ -1,13 +1,17 @@
 package io.resttestgen.core.datatype.parameter;
 
-import com.google.gson.internal.LinkedTreeMap;
 import io.resttestgen.core.datatype.NormalizedParameterName;
 import io.resttestgen.core.datatype.ParameterName;
+import io.resttestgen.core.datatype.parameter.attributes.ParameterAccessMode;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterLocation;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterStyle;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterType;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterTypeFormat;
+import io.resttestgen.core.datatype.parameter.combined.CombinedSchemaParameter;
 import io.resttestgen.core.datatype.parameter.exceptions.ParameterCreationException;
+import io.resttestgen.core.datatype.parameter.leaves.LeafParameter;
+import io.resttestgen.core.datatype.parameter.structured.ArrayParameter;
+import io.resttestgen.core.datatype.parameter.structured.ObjectParameter;
 import io.resttestgen.core.datatype.parameter.structured.StructuredParameter;
 import io.resttestgen.core.datatype.parameter.visitor.Visitor;
 import io.resttestgen.core.helper.ObjectHelper;
@@ -19,6 +23,7 @@ import io.resttestgen.core.openapi.Operation;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.math.BigDecimal;
 import java.util.*;
 
 /*
@@ -38,6 +43,7 @@ public abstract class Parameter extends Taggable {
     private ParameterStyle style = ParameterStyle.FORM;
     protected ParameterType type = ParameterType.MISSING;
     private boolean explode;
+    private ParameterAccessMode accessMode = ParameterAccessMode.READ_WRITE; // From readOnly and writeOnly
 
     protected Object defaultValue;
     protected Set<Object> enumValues = new HashSet<>();
@@ -94,6 +100,8 @@ public abstract class Parameter extends Taggable {
         this.type = ParameterType.getTypeFromString((String) sourceMap.get("type"));
         this.format = ParameterTypeFormat.getFormatFromString((String) sourceMap.get("format"));
 
+        this.accessMode = ParameterAccessMode.getAccessModeFromSchema(sourceMap);
+
         this.description = OpenApiParser.safeGet(parameterMap, "description", String.class);
 
         setDefaultValue(sourceMap.get("default"));
@@ -101,7 +109,9 @@ public abstract class Parameter extends Taggable {
         @SuppressWarnings("unchecked")
         List<Object> values = OpenApiParser.safeGet(sourceMap, "enum", ArrayList.class);
         values.forEach(value -> {
-            if (isObjectTypeCompliant(value)) {
+            if (value == null) {
+                logger.warn("Null enum value of parameter '{}' discarded.", name);
+            } else if (isObjectTypeCompliant(value)) {
                 enumValues.add(value);
             } else {
                 try {
@@ -113,64 +123,17 @@ public abstract class Parameter extends Taggable {
             }
         });
 
-        // Example and examples should be mutually exclusive. Moreover, examples field is not allowed in request bodies.
-        // The specification is parsed in a more relaxed way, pursuing fault tolerance and flexibility.
-        Object exampleValue = parameterMap.get("example");
-        if (exampleValue != null) {
-            if (isObjectTypeCompliant(exampleValue)) {
-                examples.add(exampleValue);
-            } else {
-                try {
-                    examples.add(ObjectHelper.castToParameterValueType(exampleValue, type));
-                    logger.warn("Example value '{}" + castedWarn, exampleValue);
-                } catch (ClassCastException e) {
-                    logger.warn("Example value '{}" + discardedWarn, exampleValue);
-                }
-            }
-        }
+        readExamples(parameterMap).forEach(this::storeExample);
+    }
 
-        try {
-            @SuppressWarnings("unchecked")
-            Map<String, Map<String, Object>> examples = OpenApiParser.safeGet(parameterMap, "examples", LinkedTreeMap.class);
-            examples.values().forEach(example -> {
-                if (example.containsKey("value")) {
-                    Object value = example.get("value");
-                    if (isObjectTypeCompliant(value)) {
-                        this.examples.add(value);
-                    } else {
-                        try {
-                            this.examples.add(ObjectHelper.castToParameterValueType(value, type));
-                            logger.warn("Example value {}" + castedWarn, value);
-                        } catch (ClassCastException e) {
-                            logger.warn("Example value {}" + discardedWarn, value);
-                        }
-                    }
-                } else if (example.containsKey("externalValue")) {
-                    logger.warn("Examples containing external values are not currently supported.");
-                }
-            });
-        } catch (ClassCastException ignored) {
-
-        }
-
-        try {
-            @SuppressWarnings("unchecked")
-            ArrayList<Object> examples = OpenApiParser.safeGet(parameterMap, "examples", ArrayList.class);
-            examples.forEach(example -> {
-                if (isObjectTypeCompliant(example)) {
-                    this.examples.add(example);
-                } else {
-                    try {
-                        this.examples.add(ObjectHelper.castToParameterValueType(example, type));
-                        logger.warn("Example value {}" + castedWarn, example);
-                    } catch (ClassCastException e) {
-                        logger.warn("Example value {}" + discardedWarn, example);
-                    }
-                }
-            });
-        } catch (ClassCastException ignored) {
-
-        }
+    /**
+     * Reads the examples of the parameter, that override those of its schema.
+     */
+    @SuppressWarnings("unchecked")
+    protected static List<Object> readExamples(Map<String, Object> parameterMap) {
+        List<Object> exampleValues = OpenApiParser.getExamples(parameterMap);
+        return exampleValues.isEmpty() && parameterMap.get("schema") instanceof Map ?
+                OpenApiParser.getExamples((Map<String, Object>) parameterMap.get("schema")) : exampleValues;
     }
 
     /*
@@ -186,6 +149,7 @@ public abstract class Parameter extends Taggable {
         location = other.location;
         style = other.style;
         explode = other.explode;
+        accessMode = other.accessMode;
         type = other.type;
 
         description = other.description;
@@ -241,6 +205,10 @@ public abstract class Parameter extends Taggable {
      * @return true if the replacement could be completed.
      */
     public boolean replace(Parameter newParameter) {
+        if (this == newParameter) {
+            return true;
+        }
+
         Operation operation = getOperation();
         Parameter parent = getParent();
 
@@ -253,8 +221,8 @@ public abstract class Parameter extends Taggable {
             switch (getLocation()) {
                 case REQUEST_BODY:
                     if (this == operation.getRequestBody()) {
-                        if (newParameter instanceof StructuredParameter) {
-                            operation.setRequestBody((StructuredParameter) newParameter);
+                        if (newParameter instanceof StructuredParameter || this instanceof LeafParameter) {
+                            operation.setRequestBody(newParameter);
                             return true;
                         }
                     }
@@ -267,7 +235,7 @@ public abstract class Parameter extends Taggable {
                         }
                     } else {
                         for (String code: operation.getOutputParameters().keySet()) {
-                            StructuredParameter element = operation.getOutputParameters().get(code);
+                            Parameter element = operation.getOutputParameters().get(code);
                             if (element == this && newParameter instanceof StructuredParameter) {
                                 operation.putOutputParameter(code, (StructuredParameter) newParameter);
                                 return true;
@@ -281,8 +249,12 @@ public abstract class Parameter extends Taggable {
             }
         }
 
-        // If the parameter is contained in a parent element (array or object), remove it from the parent
-        return parent.removeChild(this) && parent.addChild(newParameter);
+        // If the parameter is contained in a parent element (array or object), replace it in the parent
+        return parent.replaceChild(this, newParameter);
+    }
+
+    protected boolean replaceChild(Parameter child, Parameter newChild) {
+        return removeChild(child) && addChild(newChild);
     }
 
     /**
@@ -296,10 +268,11 @@ public abstract class Parameter extends Taggable {
 
     /**
      * Method to retrieve the heading for the JSON string. It was implemented to avoid errors caused by a missing
-     * parameter name.
+     * parameter name. The elements of an array have no heading.
      */
     protected String getJsonHeading() {
-        return name == null || name.toString().isEmpty() ? "" : "\"" + name + "\": ";
+        return name == null || name.toString().isEmpty() || getParent() instanceof ArrayParameter ?
+                "" : "\"" + name + "\": ";
     }
 
     /**
@@ -430,6 +403,73 @@ public abstract class Parameter extends Taggable {
         this.required = required;
     }
 
+    public ParameterAccessMode getAccessMode() {
+        return accessMode;
+    }
+
+    public void setAccessMode(ParameterAccessMode accessMode) {
+        if (operation != null && operation.isReadOnly()) {
+            throw new EditReadOnlyOperationException(operation);
+        }
+        this.accessMode = accessMode;
+    }
+
+    /**
+     * Adds the restrictions of the other parameter to the access mode, when merging the two. Read-only prevails.
+     */
+    public void mergeAccessMode(Parameter other) {
+        if (accessMode == ParameterAccessMode.READ_WRITE || other.accessMode == ParameterAccessMode.READ_ONLY) {
+            setAccessMode(other.accessMode);
+        }
+    }
+
+    /**
+     * Read-only properties, and their content, must not be sent. Those injected on purpose are an exception.
+     * @return true if the parameter must be left without a value in requests.
+     */
+    public boolean isExcludedFromRequests() {
+        return !getTags().contains("injected") && hasPropertyAccessMode(ParameterAccessMode.READ_ONLY);
+    }
+
+    /**
+     * Checks if the parameter is a write-only property, or part of it, so it is never in responses.
+     * @return true if the parameter is excluded from responses, false otherwise.
+     */
+    public boolean isExcludedFromResponses() {
+        return hasPropertyAccessMode(ParameterAccessMode.WRITE_ONLY);
+    }
+
+    /**
+     * The access mode only applies to the properties of objects: it is ignored, e.g., in path and query parameters.
+     */
+    private boolean hasPropertyAccessMode(ParameterAccessMode mode) {
+        if (parent == null) {
+            return false;
+        }
+        Parameter container = parent;
+        while (container instanceof CombinedSchemaParameter) {
+            container = container.getParent();
+        }
+        return (accessMode == mode && container instanceof ObjectParameter) || parent.hasPropertyAccessMode(mode);
+    }
+
+    /**
+     * Adds the constraints of the other parameter that do not depend on the type, when merging the two.
+     */
+    protected void mergeCommonConstraints(Parameter other) {
+        required = required || other.required;
+        if (format == ParameterTypeFormat.MISSING) {
+            format = other.format;
+        }
+
+        // Keep the common values, unless there are none
+        if (enumValues.isEmpty()) {
+            enumValues.addAll(other.enumValues);
+        } else if (enumValues.stream().anyMatch(other.enumValues::contains)) {
+            enumValues.retainAll(other.enumValues);
+        }
+    }
+
     public boolean addEnumValue(Object o) {
         if (operation != null && operation.isReadOnly()) {
             throw new EditReadOnlyOperationException(operation);
@@ -452,18 +492,59 @@ public abstract class Parameter extends Taggable {
         if (operation != null && operation.isReadOnly()) {
             throw new EditReadOnlyOperationException(operation);
         }
-        if (this.isObjectTypeCompliant(o)) {
-            this.examples.add(o);
-        } else {
-            try {
-                this.examples.add(ObjectHelper.castToParameterValueType(o, getType()));
-                logger.warn("Example value '{}" + castedWarn, o);
-            } catch (ClassCastException e) {
-                logger.warn("Example value '{}" + discardedWarn, o);
-                return false;
-            }
+        return storeExample(o);
+    }
+
+    /**
+     * Adds the example if compliant to the type of the parameter, or if it can be cast to it.
+     */
+    protected boolean storeExample(Object example) {
+        if (example == null) {
+            return false;
         }
-        return true;
+        try {
+            if (type == ParameterType.INTEGER || type == ParameterType.NUMBER) {
+                examples.add(castToNumberOfType(example));
+            } else if (isObjectTypeCompliant(example)) {
+                examples.add(example);
+            } else {
+                examples.add(ObjectHelper.castToParameterValueType(example, type));
+                logger.warn("Example value '{}" + castedWarn, example);
+            }
+            return true;
+        } catch (ClassCastException e) {
+            logger.warn("Example value '{}" + discardedWarn, example);
+            return false;
+        }
+    }
+
+    /**
+     * Numbers written as strings are parsed (e.g., "5.0" becomes 5 if the type is integer). Integers with decimals are
+     * not valid.
+     */
+    private Number castToNumberOfType(Object example) {
+
+        // Only numbers, and strings that contain a number, are supported
+        if (!(example instanceof Number) && !(example instanceof String)) {
+            throw new ClassCastException();
+        }
+
+        try {
+            BigDecimal number = new BigDecimal(example.toString().trim());
+
+            // Check that integers have no decimals
+            if (type == ParameterType.INTEGER) {
+                number.toBigIntegerExact();
+            }
+
+            // Numbers do not need a cast
+            if (example instanceof Number) {
+                return (Number) example;
+            }
+            return type == ParameterType.INTEGER ? (Number) number.longValueExact() : (Number) number.doubleValue();
+        } catch (ArithmeticException | NumberFormatException e) {
+            throw new ClassCastException();
+        }
     }
 
     public Set<Object> getExamples() {
@@ -578,7 +659,7 @@ public abstract class Parameter extends Taggable {
             throw new EditReadOnlyOperationException(getOperation());
         }
 
-        if (this.parent != null) {
+        if (this.parent != null && this.parent != parent) {
             this.parent.removeChild(this);
         }
 

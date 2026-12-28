@@ -41,6 +41,21 @@ public class TestRulesEquals {
     }
 
     @Test
+    public void collectionFormatEquals() {
+        Rule rule = new CollectionFormatRule(new ParameterName("a"), "csv");
+        Assertions.assertEquals(rule, new CollectionFormatRule(new ParameterName("a"), "csv"));
+        Assertions.assertEquals(rule.hashCode(), new CollectionFormatRule(new ParameterName("a"), "csv").hashCode());
+        Assertions.assertNotEquals(rule, new CollectionFormatRule(new ParameterName("b"), "csv"));
+        Assertions.assertNotEquals(rule, new CollectionFormatRule(new ParameterName("a"), "multi"));
+    }
+
+    @Test
+    public void minimumIsNotMaximum() {
+        Assertions.assertEquals(RuleType.MINIMUM, new MinimumRule(new ParameterName("a"), 1).getRuleType());
+        Assertions.assertEquals(RuleType.MAXIMUM, new MaximumRule(new ParameterName("a"), 1).getRuleType());
+    }
+
+    @Test
     public void defaultEquals() {
         DefaultRule defaultRuleA = new DefaultRule(new ParameterName("a"), "ciao");
         DefaultRule defaultRuleB = new DefaultRule(new ParameterName("a"), "ciao");
@@ -64,6 +79,11 @@ public class TestRulesEquals {
 
     @Test
     public void enumEquals() {
-
+        EnumRule a = new EnumRule(new ParameterName("a"), "ciao");
+        Assertions.assertEquals(a, new EnumRule(new ParameterName("a"), "ciao"));
+        Assertions.assertEquals(a.hashCode(), new EnumRule(new ParameterName("a"), "ciao").hashCode());
+        Assertions.assertNotEquals(a, new EnumRule(new ParameterName("b"), "ciao"));
+        Assertions.assertNotEquals(a, new EnumRule(new ParameterName("a"), "hello"));
+        Assertions.assertNotEquals(a, new ExampleRule(new ParameterName("a"), "ciao"));
     }
 }

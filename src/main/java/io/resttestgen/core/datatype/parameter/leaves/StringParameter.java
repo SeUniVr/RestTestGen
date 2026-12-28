@@ -3,7 +3,6 @@ package io.resttestgen.core.datatype.parameter.leaves;
 import com.google.gson.JsonPrimitive;
 import io.resttestgen.core.Environment;
 import io.resttestgen.core.datatype.ParameterName;
-import io.resttestgen.core.datatype.parameter.structured.ArrayParameter;
 import io.resttestgen.core.datatype.parameter.Parameter;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterType;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterTypeFormat;
@@ -128,13 +127,16 @@ public class StringParameter extends LeafParameter {
 
         StringParameter stringParameter = (StringParameter) other;
         StringParameter merged = new StringParameter(this);
-        merged.maxLength = this.maxLength == null ?
-                stringParameter.maxLength : stringParameter.maxLength != null ?
-                Math.min(this.maxLength, stringParameter.maxLength) : null;
-        merged.minLength = this.minLength == null ?
-                stringParameter.minLength : stringParameter.minLength != null ?
-                Math.max(this.minLength, stringParameter.minLength) : null;
+        if (stringParameter.maxLength != null && (maxLength == null || stringParameter.maxLength < maxLength)) {
+            merged.maxLength = stringParameter.maxLength;
+        }
+        if (stringParameter.minLength != null && (minLength == null || stringParameter.minLength > minLength)) {
+            merged.minLength = stringParameter.minLength;
+        }
+
         // TODO: when adding pattern support, concat the two patterns
+        merged.pattern = this.pattern == null ? stringParameter.pattern : this.pattern;
+        merged.mergeCommonConstraints(stringParameter);
 
         return merged;
     }
@@ -198,7 +200,10 @@ public class StringParameter extends LeafParameter {
                 } else if (name.contains("password")) {
                     return ParameterTypeFormat.PASSWORD;
                 } else if (name.endsWith("time") || name.startsWith("time")) {
-                    return ParameterTypeFormat.TIME;
+                    if (random.nextBoolean()) {
+                        return ParameterTypeFormat.TIME;
+                    }
+                    return ParameterTypeFormat.DATE_TIME;
                 } else if (name.contains("duration")) {
                     return ParameterTypeFormat.DURATION;
                 } else if (name.contains("iban")) {
@@ -238,11 +243,6 @@ public class StringParameter extends LeafParameter {
                         return ParameterTypeFormat.BINARY;
                     }
                     return ParameterTypeFormat.BYTE;
-                } else if (name.endsWith("time") || name.startsWith("time")) {
-                    if (random.nextBoolean()) {
-                        return ParameterTypeFormat.TIME;
-                    }
-                    return ParameterTypeFormat.DATE_TIME;
                 } else if (name.contains("sha-1") || name.endsWith("hash") || name.contains("md5") ||
                         name.contains("sha-256")) {
                     return ParameterTypeFormat.HASH;
@@ -266,11 +266,6 @@ public class StringParameter extends LeafParameter {
         // Encode special characters in JSON string
         concreteStringValue = new Gson().toJson(concreteStringValue).replaceAll("^\"|\"$", "");
 
-        // If the leaf is inside an array, don't print the leaf name
-        if (this.getParent() instanceof ArrayParameter) {
-            return "\"" + concreteStringValue + "\"";
-        } else {
-            return getJsonHeading() + "\"" + concreteStringValue + "\"";
-        }
+        return getJsonHeading() + "\"" + concreteStringValue + "\"";
     }
 }

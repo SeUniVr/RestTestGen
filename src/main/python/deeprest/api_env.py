@@ -28,11 +28,11 @@ class ApiEnv(gym.Env):
         # Wait for number of available actions from Java
         print("Waiting for size of action space from Java.")
         with open('j2p', 'r') as read_fifo:
-            line = read_fifo.read()
+            line = read_fifo.readline()
         self.actions_count = int(line)
         print(f"Received number of actions: {self.actions_count}")
-        if (self.actions_count > 999):
-            print("WARNING: more than 999 actions! Fix string encoding in step method.")
+        if (self.actions_count > 10000):
+            print("WARNING: more than 10000 actions! Fix string encoding in step method.")
 
         # Init actions and observations spaces
         self.action_space = spaces.Discrete(self.actions_count)
@@ -57,7 +57,7 @@ class ApiEnv(gym.Env):
 
         # Read outcome from Java
         with open('j2p', 'r') as read_fifo:
-            line = read_fifo.read()
+            line = read_fifo.readline()
         status_code = int(line)
 
         if PRINT_LOG:

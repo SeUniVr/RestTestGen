@@ -7,6 +7,7 @@ import io.resttestgen.core.datatype.parameter.leaves.LeafParameter;
 import io.resttestgen.core.datatype.parameter.structured.ArrayParameter;
 import io.resttestgen.core.helper.ObjectHelper;
 import io.resttestgen.core.openapi.Operation;
+import io.resttestgen.core.testing.TestRunner;
 import io.resttestgen.core.testing.TestSequence;
 import kotlin.Pair;
 import org.jetbrains.annotations.NotNull;
@@ -143,7 +144,7 @@ public class EnumRule extends Rule {
             }
             // TODO: apply IPDs
             if (parameter instanceof LeafParameter || ParameterUtils.isArrayOfLeaves(parameter)) {
-                testRunner.run(fineValidationTestSequence);
+                TestRunner.getInstance().run(fineValidationTestSequence);
                 if (fineValidationTestSequence.isExecuted() && (fineValidationTestSequence.getFirst().getResponseStatusCode().isSuccessful() ||
                         fineValidationTestSequence.getFirst().getResponseStatusCode().isServerError())) {
                     return Set.of(this);

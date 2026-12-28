@@ -1,11 +1,17 @@
 plugins {
     id 'java'
     id 'application'
-    id 'com.github.johnrengelman.shadow' version '8.1.1'
+    id 'com.gradleup.shadow' version '9.6.1'
 }
 
-group 'io.resttestgen'
-version '25.12'
+group = 'io.resttestgen'
+version = '26.12'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
 
 application {
     mainClass.set('io.resttestgen.boot.cli.App')
@@ -22,6 +28,7 @@ dependencies {
     implementation 'org.yaml:snakeyaml:2.0'
 
     implementation 'com.google.guava:guava:31.1-jre'
+    implementation 'org.apache.commons:commons-compress:1.28.0'
 
     implementation 'org.jgrapht:jgrapht-core:1.5.1'
     implementation 'org.jgrapht:jgrapht-io:1.5.1'
@@ -31,7 +38,7 @@ dependencies {
     implementation 'org.apache.opennlp:opennlp-tools:1.9.4'
     implementation 'com.jayway.jsonpath:json-path:2.7.0'
 
-    implementation 'com.github.mifmif:generex:1.0.2'
+    implementation 'org.cornutum.regexp:regexp-gen:3.0.0'
     implementation 'org.iban4j:iban4j:3.2.3-RELEASE'
 
     implementation 'nz.ac.waikato.cms.weka:weka-stable:3.8.6'
@@ -41,13 +48,22 @@ dependencies {
     implementation 'dev.langchain4j:langchain4j-http-client-jdk:1.9.1'
     implementation 'org.slf4j:slf4j-nop:2.0.17'
 
-    testImplementation 'org.junit.jupiter:junit-jupiter-api:5.9.0'
-    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.9.0'
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation platform('org.junit:junit-bom:5.14.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter-api'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 test {
     useJUnitPlatform()
+}
+
+shadowJar {
+    dependencies {
+        // Weka pulls in netlib 'all', a POM-only artifact that cannot be unpacked;
+        // its transitive jars are still included.
+        exclude(dependency('com.github.fommil.netlib:all'))
+    }
 }
 
 jar {

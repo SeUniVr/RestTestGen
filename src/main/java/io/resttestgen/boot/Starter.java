@@ -1,6 +1,7 @@
 package io.resttestgen.boot;
 
 import io.resttestgen.core.Environment;
+import io.resttestgen.core.helper.ResultArchive;
 import io.resttestgen.core.openapi.InvalidOpenApiException;
 import io.resttestgen.core.testing.Strategy;
 import org.apache.logging.log4j.LogManager;
@@ -130,19 +131,29 @@ public class Starter {
      * @param strategyClassName the name of the strategy class.
      */
     private static void launchStrategyByClassName(String strategyClassName) {
+
         logger.info("Launching strategy with class name '{}'", strategyClassName);
         final String strategyClassFullName = strategyPackageName + "." + strategyClassName;
+
+        // Instantiate the strategy
+        Strategy strategy;
         try {
             Class<?> strategyClass = Class.forName(strategyClassFullName);
-            Strategy strategy = (Strategy) strategyClass.getDeclaredConstructor().newInstance();
-            launchStrategyByClass(strategy);
+            strategy = (Strategy) strategyClass.getDeclaredConstructor().newInstance();
         } catch (ClassNotFoundException e) {
-            logger.error("Strategy class with name '{}' not found.", strategyClassFullName);
-        } catch (NoSuchMethodException e) {
-            logger.error("Constructor not found in class '{}'.", strategyClassFullName);
-        } catch (InvocationTargetException | InstantiationException | IllegalAccessException e) {
-            e.printStackTrace();
+            throw new InvalidConfigurationException("Strategy class with name '" + strategyClassFullName + "' not found.");
+        } catch (NoSuchMethodException | InstantiationException | IllegalAccessException | ClassCastException e) {
+            throw new InvalidConfigurationException("Class '" + strategyClassFullName + "' is not a strategy that can be launched.");
+        } catch (InvocationTargetException e) {
+
+            // The strategy could not be created: do not end as if it was executed
+            if (e.getCause() instanceof RuntimeException) {
+                throw (RuntimeException) e.getCause();
+            }
+            throw new IllegalStateException("Could not create strategy '" + strategyClassFullName + "'.", e.getCause());
         }
+
+        launchStrategyByClass(strategy);
     }
 
     /**
@@ -150,7 +161,14 @@ public class Starter {
      * @param strategy the strategy to launch.
      */
     private static void launchStrategyByClass(Strategy strategy) {
-        strategy.start();
+
+        // The time budget does not include the parsing of the specification
+        Environment.getInstance().getTimeBudget().restart();
+        try {
+            strategy.start();
+        } finally {
+            ResultArchive.closeAll();
+        }
     }
 
     /**

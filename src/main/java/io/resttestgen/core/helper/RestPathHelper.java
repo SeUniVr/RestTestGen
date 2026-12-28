@@ -3,14 +3,15 @@ package io.resttestgen.core.helper;
 import io.resttestgen.core.datatype.ParameterName;
 import io.resttestgen.core.datatype.parameter.*;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterLocation;
+import io.resttestgen.core.datatype.parameter.combined.CombinedSchemaParameter;
 import io.resttestgen.core.datatype.parameter.structured.ArrayParameter;
 import io.resttestgen.core.datatype.parameter.structured.ObjectParameter;
-import io.resttestgen.core.datatype.parameter.structured.StructuredParameter;
 import io.resttestgen.core.openapi.Operation;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Collection;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Class to manage REST paths, a way to uniquely identify parameters in REST requests and responses.
@@ -41,21 +42,27 @@ public class RestPathHelper {
             StringBuilder restPath = new StringBuilder(getRestPathPrefixForRootElement(parameter));
 
             // Parameter name is added to REST path in case the parameter is not the root element of request or response body
-            if (parameter.getLocation() != ParameterLocation.REQUEST_BODY && parameter.getLocation() != ParameterLocation.RESPONSE_BODY) {
+            if (parameter.getLocation() != ParameterLocation.REQUEST_BODY && parameter.getLocation() != ParameterLocation.RESPONSE_BODY &&
+                    !isActualResponseBody(parameter)) {
                 restPath.append("[\"").append(parameter.getName()).append("\"]");
             }
 
             return restPath.toString();
         }
 
-        // In case it is an array element
-        else if (ParameterUtils.isArrayElement(parameter)) {
-            return parameter.getParent().getRestPath() + "[" + ((ArrayParameter) parameter.getParent()).getElements().indexOf(parameter) + "]";
+        // In case it is one of the schemas of a combined schema, that has the same path
+        else if (parameter.getParent() instanceof CombinedSchemaParameter) {
+            return parameter.getParent().getRestPath();
         }
 
         // In case it is an array reference element
         else if (ParameterUtils.isReferenceElement(parameter)) {
             return parameter.getParent().getRestPath() + "[-1]";
+        }
+
+        // In case it is an array element
+        else if (ParameterUtils.isArrayElement(parameter)) {
+            return parameter.getParent().getRestPath() + "[" + ((ArrayParameter) parameter.getParent()).indexOf(parameter) + "]";
         }
 
         // In all other cases
@@ -90,7 +97,8 @@ public class RestPathHelper {
                 return findParameterByRestPathInCollection(operation.getCookieParameters(), editableRestPath);
             } else if (editableRestPath.startsWith(body)) {
                 editableRestPath = editableRestPath.substring(body.length());
-                return operation.getRequestBody().getParameterByRestPath(editableRestPath);
+                return operation.getRequestBody() == null ? null :
+                        operation.getRequestBody().getParameterByRestPath(editableRestPath);
             }
         }
 
@@ -104,13 +112,14 @@ public class RestPathHelper {
 
                 if (editableRestPath.startsWith(body)) {
                     editableRestPath = removeFirstEncapsulatedData(editableRestPath);
-                    return operation.getRequestBody().getParameterByRestPath(editableRestPath);
+                    return operation.getResponseBody() == null ? null :
+                            operation.getResponseBody().getParameterByRestPath(editableRestPath);
                 }
             }
 
             // If the parameter is in the response schemas
             else {
-                StructuredParameter schema = operation.getOutputParameters().get(extractFirstEncapsulatedData(editableRestPath));
+                Parameter schema = operation.getOutputParameters().get(extractFirstEncapsulatedData(editableRestPath));
                 editableRestPath = removeFirstEncapsulatedData(removeFirstEncapsulatedData(editableRestPath));
                 if (schema != null) {
                     return schema.getParameterByRestPath(editableRestPath);
@@ -131,9 +140,8 @@ public class RestPathHelper {
 
         String editableRestPath = restPath;
 
-        // Check the name of the parameter, unless root element in the body, or array element (or reference element) in the body
-        if (!ParameterUtils.isArrayElement(parameter) && !ParameterUtils.isReferenceElement(parameter) &&
-                !((parameter.getLocation() == ParameterLocation.REQUEST_BODY || parameter.getLocation() == ParameterLocation.RESPONSE_BODY) && parameter.getParent() == null)) {
+        // Check the name of the parameter, unless root element in the body, or array element (or reference element)
+        if (!isArrayElementOrBodyRoot(parameter)) {
 
             // Return null if the parameter name does not match the REST path
             if (!parameter.getName().equals(new ParameterName(extractFirstEncapsulatedData(editableRestPath)))) {
@@ -160,22 +168,51 @@ public class RestPathHelper {
                     editableRestPath = removeFirstEncapsulatedData(editableRestPath);
                     if (index == -1) {
                         return array.getReferenceElement().getParameterByRestPath(editableRestPath);
-                    } else if (index < array.size()) {
+                    } else if (index >= 0 && index < array.size()) {
                         return array.getElements().get(index).getParameterByRestPath(editableRestPath);
                     }
-                } catch (ClassCastException e) {
+                } catch (NumberFormatException e) {
                     return null;
                 }
+            } else if (parameter instanceof CombinedSchemaParameter) {
+                return ((CombinedSchemaParameter) parameter).getParametersSchemas().stream()
+                        .map(schema -> schema.getParameterByRestPath(restPath))
+                        .filter(Objects::nonNull).findFirst().orElse(null);
             }
         }
 
         return null;
     }
 
+    /**
+     * Checks if the parameter is an element of an array, the root of a body or, if they are combined schemas, one of
+     * their schemas.
+     * @return true if the parameter is one of them, false otherwise.
+     */
+    private static boolean isArrayElementOrBodyRoot(Parameter parameter) {
+        Parameter root = parameter;
+        while (root.getParent() instanceof CombinedSchemaParameter) {
+            root = root.getParent();
+        }
+        return ParameterUtils.isArrayElement(root) || ParameterUtils.isReferenceElement(root) ||
+                (root.getParent() == null && (root.getLocation() == ParameterLocation.REQUEST_BODY ||
+                root.getLocation() == ParameterLocation.RESPONSE_BODY || isActualResponseBody(root)));
+    }
+
+    /**
+     * The location of the response bodies received from the API is not known.
+     */
+    private static boolean isActualResponseBody(Parameter parameter) {
+        return parameter.getOperation() != null && parameter == parameter.getOperation().getResponseBody();
+    }
+
     private static String getRestPathPrefixForRootElement(Parameter parameter) {
 
         // Proceed only in the case of a root element
         if (parameter.getParent() == null) {
+            if (isActualResponseBody(parameter)) {
+                return response + actual + body;
+            }
             switch (parameter.getLocation()) {
                 case PATH:
                     return request + path;
@@ -188,10 +225,7 @@ public class RestPathHelper {
                 case REQUEST_BODY:
                     return request + body;
                 case RESPONSE_BODY:
-                    if (parameter == parameter.getOperation().getResponseBody()) {
-                        return response + actual + body;
-                    }
-                    for (Map.Entry<String, StructuredParameter> entry : parameter.getOperation().getOutputParameters().entrySet()) {
+                    for (Map.Entry<String, Parameter> entry : parameter.getOperation().getOutputParameters().entrySet()) {
                         if (entry.getValue().equals(parameter)) {
                             return response + encapsulate(entry.getKey())  + body;
                         }
@@ -215,10 +249,10 @@ public class RestPathHelper {
 
         // Location of start and end of encapsulation (square brackets)
         int start = string.indexOf('[');
-        int end = string.indexOf(']');
+        int end = getEndOfFirstEncapsulatedData(string);
 
         // If data is not encapsulated
-        if (start == -1 || end < 3 || start >= end) {
+        if (start == -1 || end <= start + 1) {
             return "";
         }
 
@@ -234,11 +268,24 @@ public class RestPathHelper {
     }
 
     private static String removeFirstEncapsulatedData(String string) {
-        int start = string.indexOf(']');
-        if (start >= 0) {
-            return string.substring(start + 1);
+        int end = getEndOfFirstEncapsulatedData(string);
+        if (end >= 0) {
+            return string.substring(end + 1);
         }
         return string;
+    }
+
+    /**
+     * Names in quotes can contain square brackets.
+     */
+    private static int getEndOfFirstEncapsulatedData(String string) {
+        int start = string.indexOf('[');
+        if (start >= 0 && start + 1 < string.length() &&
+                (string.charAt(start + 1) == '"' || string.charAt(start + 1) == '\'')) {
+            int end = string.indexOf(string.charAt(start + 1) + "]", start + 2);
+            return end == -1 ? -1 : end + 1;
+        }
+        return string.indexOf(']');
     }
 
     private static Parameter findParameterByRestPathInCollection(Collection<Parameter> parameters, String restPath) {

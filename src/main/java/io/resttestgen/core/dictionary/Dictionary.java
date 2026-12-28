@@ -55,6 +55,11 @@ public class Dictionary {
     }
 
     public List<DictionaryEntry> getEntriesByParameterName(ParameterName parameterName, ParameterType parameterType) {
+
+        // Parameters without a name (e.g., elements of arrays) are only identified by their normalized name
+        if (parameterName.toString().isEmpty()) {
+            return new LinkedList<>();
+        }
         return dictionary.stream().filter(e -> e.getParameterName().equals(parameterName) &&
                 e.getParameterType().equals(parameterType)).collect(Collectors.toList());
     }

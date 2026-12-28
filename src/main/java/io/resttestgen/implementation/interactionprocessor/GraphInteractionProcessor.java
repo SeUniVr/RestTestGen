@@ -1,6 +1,7 @@
 package io.resttestgen.implementation.interactionprocessor;
 
 import io.resttestgen.core.Environment;
+import io.resttestgen.core.datatype.NormalizedParameterName;
 import io.resttestgen.core.datatype.parameter.leaves.LeafParameter;
 import io.resttestgen.core.datatype.parameter.structured.StructuredParameter;
 import io.resttestgen.core.operationdependencygraph.DependencyEdge;
@@ -9,7 +10,7 @@ import io.resttestgen.core.testing.InteractionProcessor;
 import io.resttestgen.core.testing.TestInteraction;
 import io.resttestgen.core.testing.TestStatus;
 
-import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static io.resttestgen.core.datatype.parameter.ParameterUtils.getLeaves;
@@ -35,13 +36,11 @@ public class GraphInteractionProcessor extends InteractionProcessor {
             return;
         }
 
-        // Iterate on leaves to update the graph
-        for (LeafParameter leaf : getLeaves(responseBody)) {
-            List<DependencyEdge> satisfiedEdges = operationDependencyGraph.getGraph().edgeSet().stream()
-                    .filter(edge -> edge.getNormalizedName().equals(leaf.getNormalizedName())).collect(Collectors.toList());
-            for (DependencyEdge satisfiedEdge : satisfiedEdges) {
-                satisfiedEdge.setAsSatisfied();
-            }
-        }
+        // Satisfy the edges with the name of a leaf, visiting them only once as they can be many
+        Set<NormalizedParameterName> leafNames = getLeaves(responseBody).stream().map(LeafParameter::getNormalizedName)
+                .collect(Collectors.toSet());
+        operationDependencyGraph.getGraph().edgeSet().stream()
+                .filter(edge -> leafNames.contains(edge.getNormalizedName()))
+                .forEach(DependencyEdge::setAsSatisfied);
     }
 }

@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "id": 1,
+      "name": "apple",
+      "price": 1.5
+    },
+    {
+      "id": 2,
+      "name": "banana",
+      "price": 0.25
+    },
+    {
+      "id": 3,
+      "name": "cherry",
+      "price": 4
+    }
+  ]
+}

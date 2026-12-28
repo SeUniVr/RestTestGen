@@ -135,7 +135,7 @@ public class TestSequence extends Taggable implements List<TestInteraction> {
 
     @Override
     public void clear() {
-
+        testInteractions.clear();
     }
 
     public TestInteraction getFirst() {

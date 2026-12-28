@@ -56,8 +56,9 @@ public class BooleanParameter extends LeafParameter {
     }
 
     public BooleanParameter merge(Parameter other) {
-        // No additional behavior/constraints in boolean parameter
-        return new BooleanParameter(this);
+        BooleanParameter merged = new BooleanParameter(this);
+        merged.mergeCommonConstraints(other);
+        return merged;
     }
 
     @Override

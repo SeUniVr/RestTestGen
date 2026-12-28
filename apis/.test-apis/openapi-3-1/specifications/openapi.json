@@ -1,0 +1,237 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "OpenAPI 3.1",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080/api"
+    }
+  ],
+  "paths": {
+    "/schemas/{id}": {
+      "post": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "exclusiveMinimum": 0
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Body": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "required": [
+          "nullable",
+          "several",
+          "numbers",
+          "objectOrString",
+          "exclusive",
+          "bothBounds",
+          "constant",
+          "constantNumber",
+          "constantNull",
+          "onlyNull",
+          "nullAlternative",
+          "nullWithAllOf",
+          "anything",
+          "withoutItems",
+          "anyItems",
+          "nullableItems",
+          "type",
+          "const",
+          "example"
+        ],
+        "properties": {
+          "nullable": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 2
+          },
+          "several": {
+            "type": [
+              "string",
+              "integer",
+              "null"
+            ],
+            "minLength": 3,
+            "minimum": 5,
+            "description": "Several types"
+          },
+          "numbers": {
+            "type": [
+              "integer",
+              "number"
+            ]
+          },
+          "objectOrString": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "required": [
+              "inner"
+            ],
+            "properties": {
+              "inner": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            }
+          },
+          "exclusive": {
+            "type": "integer",
+            "exclusiveMinimum": 100,
+            "exclusiveMaximum": 103
+          },
+          "bothBounds": {
+            "type": "integer",
+            "minimum": 10,
+            "exclusiveMinimum": 5,
+            "maximum": 20,
+            "exclusiveMaximum": 15
+          },
+          "constant": {
+            "const": "fixed"
+          },
+          "constantNumber": {
+            "const": 5
+          },
+          "constantNull": {
+            "const": null
+          },
+          "onlyNull": {
+            "type": "null"
+          },
+          "nullAlternative": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nullWithAllOf": {
+            "type": [
+              "null"
+            ],
+            "allOf": [
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "anything": true,
+          "nothing": false,
+          "withoutItems": {
+            "type": "array"
+          },
+          "anyItems": {
+            "type": "array",
+            "items": true
+          },
+          "nullableItems": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "const": {
+            "type": "string"
+          },
+          "example": {
+            "type": "object",
+            "example": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "const": 1
+            },
+            "properties": {
+              "x": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

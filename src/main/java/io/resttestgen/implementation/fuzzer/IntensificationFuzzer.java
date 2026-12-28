@@ -1,5 +1,6 @@
 package io.resttestgen.implementation.fuzzer;
 
+import io.resttestgen.core.Environment;
 import io.resttestgen.core.openapi.Operation;
 import io.resttestgen.core.testing.Fuzzer;
 import io.resttestgen.core.testing.TestInteraction;
@@ -56,7 +57,7 @@ public class IntensificationFuzzer extends Fuzzer {
                 mutators.keySet().stream().filter(m -> m.isOperationMutable(originalOperation)).collect(Collectors.toSet());
 
         for (OperationMutator operationMutator : applicableMutators) {
-            for (int i = 0; i < mutators.get(operationMutator); i++) {
+            for (int i = 0; i < mutators.get(operationMutator) && !Environment.getInstance().getTimeBudget().isOver(); i++) {
 
                 logger.info("Applying mutator: {}", operationMutator);
 

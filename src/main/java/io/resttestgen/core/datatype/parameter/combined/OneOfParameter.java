@@ -14,7 +14,7 @@ public class OneOfParameter extends CombinedSchemaParameter {
         super(parameterMap, name);
     }
 
-    protected OneOfParameter(Parameter other) {
+    protected OneOfParameter(OneOfParameter other) {
         super(other);
     }
 

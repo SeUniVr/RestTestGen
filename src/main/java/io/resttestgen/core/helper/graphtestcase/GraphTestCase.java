@@ -18,7 +18,6 @@ import java.util.Map;
 
 public class GraphTestCase {
 
-    private static final Configuration configuration = Environment.getInstance().getConfiguration();
     private static final Graph<String, ParameterEdge> graph = new DirectedMultigraph<>(ParameterEdge.class);
     private static final String staticSourceNode = "0: Static source";
 
@@ -92,6 +91,7 @@ public class GraphTestCase {
             return map;
         });
 
+        Configuration configuration = Environment.getInstance().getConfiguration();
         File file = new File(configuration.getOutputPath() + configuration.getTestingSessionName() + "/");
         file.mkdirs();
 

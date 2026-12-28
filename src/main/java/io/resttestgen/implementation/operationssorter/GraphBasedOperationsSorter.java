@@ -16,7 +16,9 @@ import io.resttestgen.implementation.parametervalueprovider.single.ResponseDicti
 
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -48,9 +50,16 @@ public class GraphBasedOperationsSorter extends DynamicOperationsSorter {
 
                 // Keep only nodes that are not tested and whose testing has been attempted less that MAX_ATTEMPTS times
                 .filter(n -> !n.isTested() && n.getTestingAttempts() < maximumAttempts)
+                .collect(Collectors.toList());
+
+        // Compute the number of unsatisfied parameters only once for each node, as it is slow
+        Map<OperationNode, Integer> unsatisfiedParameters = new IdentityHashMap<>();
+        notTestedNodes.forEach(n -> unsatisfiedParameters.put(n, computeNumberOfUnsatisfiedParameters(n)));
+
+        notTestedNodes = notTestedNodes.stream()
 
                 // Sort nodes by number of unsatisfied edges, collapsing edges with the same name
-                .sorted(Comparator.comparing(this::computeNumberOfUnsatisfiedParameters))
+                .sorted(Comparator.comparing(unsatisfiedParameters::get))
 
                 // Sort by operation HTTP method (CRUD semantics)
                 .sorted(Comparator.comparing(n -> n.getOperation().getMethod()))
@@ -79,7 +88,7 @@ public class GraphBasedOperationsSorter extends DynamicOperationsSorter {
      * @param node the node in the operation dependency graph.
      * @return the number of unsatisfied parameters.
      */
-    private int computeNumberOfUnsatisfiedParameters(OperationNode node) {
+    int computeNumberOfUnsatisfiedParameters(OperationNode node) {
         Set<NormalizedParameterName> satisfiedParameters = graph.getGraph().outgoingEdgesOf(node).stream()
                 .filter(DependencyEdge::isSatisfied)
                 .map(DependencyEdge::getNormalizedName)

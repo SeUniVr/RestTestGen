@@ -2,7 +2,6 @@ package io.resttestgen.core.helper;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -16,14 +15,18 @@ public class TestObjectHelper {
 
     private static final Logger logger = LogManager.getLogger(TestObjectHelper.class);
 
-    @Disabled
     @Test
     public void testCastToParameterValueType() {
         logger.info("Test castings done by class ObjectHelper");
 
         assertEquals(1, castToParameterValueType(1, INTEGER));
-        assertEquals(1.0, castToParameterValueType("1", INTEGER));
-        assertEquals(0.1, castToParameterValueType("0.1", INTEGER));
+        assertEquals(1, castToParameterValueType("1", INTEGER));
+        assertEquals(Integer.MIN_VALUE, castToParameterValueType("-2147483648", INTEGER));
+        assertEquals(2147483648L, castToParameterValueType("2147483648", INTEGER));
+        assertEquals(3000000000L, castToParameterValueType(3000000000L, INTEGER));
+        assertThrows(ClassCastException.class, () -> castToParameterValueType("9223372036854775808", INTEGER));
+        assertThrows(ClassCastException.class, () -> castToParameterValueType(1.5, INTEGER));
+        assertThrows(ClassCastException.class, () -> castToParameterValueType("0.1", INTEGER));
         assertThrows(ClassCastException.class, () -> castToParameterValueType(true, INTEGER));
         assertThrows(ClassCastException.class, () -> castToParameterValueType(null, INTEGER));
 

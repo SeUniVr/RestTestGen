@@ -6,7 +6,6 @@ import io.resttestgen.core.datatype.parameter.attributes.ParameterTypeFormat;
 import io.resttestgen.core.datatype.parameter.leaves.LeafParameter;
 import io.resttestgen.core.openapi.Operation;
 import io.resttestgen.core.testing.TestSequence;
-import io.resttestgen.core.testing.parametervalueprovider.ParameterValueProvider;
 import io.resttestgen.core.testing.parametervalueprovider.ParameterValueProviderCachedFactory;
 import io.resttestgen.implementation.parametervalueprovider.ParameterValueProviderType;
 import kotlin.Pair;
@@ -20,7 +19,6 @@ import java.util.Set;
 public class FormatRule extends Rule {
 
     private final ParameterTypeFormat format;
-    private static final ParameterValueProvider randomValueProvider = ParameterValueProviderCachedFactory.getParameterValueProvider(ParameterValueProviderType.RANDOM);
 
     public FormatRule(ParameterName parameterName, ParameterTypeFormat format) {
         super(RuleType.FORMAT, parameterName);
@@ -83,7 +81,8 @@ public class FormatRule extends Rule {
             }
 
             firstOne.setFormat(format);
-            ((LeafParameter) firstOne).setValueWithProvider(randomValueProvider);
+            ((LeafParameter) firstOne).setValueWithProvider(
+                    ParameterValueProviderCachedFactory.getParameterValueProvider(ParameterValueProviderType.RANDOM));
             if (playSequence(clonedSequence).isPass()) {
                 return Set.of(this);
             }

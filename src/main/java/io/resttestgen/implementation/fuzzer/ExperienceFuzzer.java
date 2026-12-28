@@ -13,7 +13,9 @@ import io.resttestgen.core.testing.TestInteraction;
 import io.resttestgen.core.testing.TestSequence;
 import io.resttestgen.core.testing.parametervalueprovider.ParameterValueProviderCachedFactory;
 import io.resttestgen.core.testing.parametervalueprovider.ValueNotAvailableException;
+import io.resttestgen.implementation.helper.CombinedSchemasResolver;
 import io.resttestgen.implementation.helper.InterParameterDependenciesHelper;
+import io.resttestgen.implementation.helper.StructuredParametersHelper;
 import io.resttestgen.implementation.parametervalueprovider.ParameterValueProviderType;
 import io.resttestgen.implementation.parametervalueprovider.multi.ExperienceDrivenMultiParameterValueProvider;
 import kotlin.Pair;
@@ -24,6 +26,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static io.resttestgen.core.datatype.parameter.ParameterUtils.getArrays;
@@ -35,8 +38,7 @@ import static io.resttestgen.core.datatype.parameter.ParameterUtils.isArrayOfLea
 public class ExperienceFuzzer extends Fuzzer {
 
     private static final Logger logger = LogManager.getLogger(ExperienceFuzzer.class);
-    private static final ExtendedRandom random = Environment.getInstance().getRandom();
-    private static final Experience experience = Environment.getInstance().getExperience();
+    private final Experience experience = Environment.getInstance().getExperience();
     private static final double epsilon = 0.1;
 
     private final Operation operation;
@@ -69,12 +71,13 @@ public class ExperienceFuzzer extends Fuzzer {
         editableOperation = operation.deepClone();
         InterParameterDependenciesHelper idpHelper = new InterParameterDependenciesHelper(editableOperation, parameterValueProvider);
 
-        boolean useMoreParameters = random.nextInt(10) < 2;
+        boolean useMoreParameters = random().nextInt(10) < 2;
 
         resolveCombinedSchemas();
         populateArrays();
         idpHelper.extractExampleValuesFromRequiresIpds();
         setValueToLeaves(useMoreParameters);
+        StructuredParametersHelper.complete(editableOperation, parameterValueProvider);
         idpHelper.applyInterParameterDependencies();
 
         // Create a test interaction from the operation
@@ -124,21 +127,21 @@ public class ExperienceFuzzer extends Fuzzer {
 
 
     /**
-     * Resolves combines schemas. Not yet supported
-     * TODO: implement
+     * Resolves combined schemas: merges allOf, picks a random schema of oneOf and anyOf.
      */
-    public void resolveCombinedSchemas() {}
+    public void resolveCombinedSchemas() {
+        CombinedSchemasResolver.resolve(editableOperation);
+    }
 
     /**
      * Fills arrays with copies of their reference element.
-     * TODO: support uniqueItems: true
      */
     public void populateArrays() {
         Collection<ArrayParameter> arrays = editableOperation.getArrays();
         LinkedList<ArrayParameter> queue = new LinkedList<>(arrays);
         while (!queue.isEmpty()) {
             ArrayParameter array = queue.getFirst();
-            int size = getArraySizeFromExperience(array);
+            int size = StructuredParametersHelper.getValidSize(array, getArraySizeFromExperience(array));
 
             for (int i = 0; i < size; i++) {
                 Parameter referenceElementCopy = array.getReferenceElement().deepClone();
@@ -183,9 +186,9 @@ public class ExperienceFuzzer extends Fuzzer {
         int sizeClass = 0;
 
         // Ignore experience if no experience is available for parameter, or if epsilon matches
-        if (random.nextDouble() <= epsilon || experience.getArraySizeExperienceForNormalizedName(arrayParameter.getNormalizedName()) == null) {
+        if (random().nextDouble() <= epsilon || experience.getArraySizeExperienceForNormalizedName(arrayParameter.getNormalizedName()) == null) {
 
-            double choice = random.nextDouble();
+            double choice = random().nextDouble();
 
             // With 50% probability size is 0 -> no need to change sizeClass which is already 0
 
@@ -205,19 +208,23 @@ public class ExperienceFuzzer extends Fuzzer {
 
             HashMap<Integer, Integer> sizeExperience = experience.getArraySizeExperienceForNormalizedName(arrayParameter.getNormalizedName());
             int total = sizeExperience.get(0) + sizeExperience.get(1) + sizeExperience.get(2);
-            int choice = random.nextInt(total);
-
-            if (choice > sizeExperience.get(0) && choice <= (sizeExperience.get(0) + sizeExperience.get(1))) {
-                sizeClass = 1;
-            }
-
-            else if (choice > (sizeExperience.get(0) + sizeExperience.get(1))) {
-                sizeClass = 2;
-            }
+            sizeClass = getSizeClass(sizeExperience, random().nextInt(total));
         }
 
         // Return size (equal to sizeClass for 0 and 1, and computed if sizeClass == 2
-        return sizeClass == 2 ? random.nextShortLength(arrayParameter.getMinItems(), arrayParameter.getMaxItems()) : sizeClass;
+        return sizeClass == 2 ? random().nextShortLength(arrayParameter.getMinItems(), arrayParameter.getMaxItems()) : sizeClass;
+    }
+
+    /**
+     * @param sizeExperience the number of successful requests for each size class.
+     * @param choice a number from 0 to the total number of successful requests, excluded.
+     * @return the chosen size class. Each class is returned for as many choices as its successful requests.
+     */
+    static int getSizeClass(Map<Integer, Integer> sizeExperience, int choice) {
+        if (choice < sizeExperience.get(0)) {
+            return 0;
+        }
+        return choice < sizeExperience.get(0) + sizeExperience.get(1) ? 1 : 2;
     }
 
     /**
@@ -226,6 +233,11 @@ public class ExperienceFuzzer extends Fuzzer {
      * @return true if the parameter should be used in the request.
      */
     private boolean getParameterPresenceFromExperience(LeafParameter leafParameter, boolean useMoreParameters) {
+
+        // Never use read-only properties, even if required
+        if (leafParameter.isExcludedFromRequests()) {
+            return false;
+        }
 
         // Always use required parameters
         if (leafParameter.isRequired()) {
@@ -238,18 +250,25 @@ public class ExperienceFuzzer extends Fuzzer {
         }
 
         // Ignore experience if no experience is available for parameter, or if epsilon matches
-        if (random.nextDouble() <= epsilon || experience.getSimpleParameterPresenceExperienceForNormalizedName(leafParameter.getNormalizedName()) == null) {
+        if (random().nextDouble() <= epsilon || experience.getSimpleParameterPresenceExperienceForNormalizedName(leafParameter.getNormalizedName()) == null) {
 
             double threshold = 0.2;
             if (useMoreParameters) {
                 threshold = 0.5;
             }
 
-            return random.nextDouble() <= threshold;
+            return random().nextDouble() <= threshold;
         }
 
         // Use parameter in request with probability equal to observed experience
         Pair<AtomicInteger, AtomicInteger> presenceExperience = experience.getSimpleParameterPresenceExperienceForNormalizedName(leafParameter.getNormalizedName());
-        return random.nextDouble() <= (((double) presenceExperience.getSecond().get()) / ((double) presenceExperience.getFirst().get()));
+        return random().nextDouble() <= (((double) presenceExperience.getSecond().get()) / ((double) presenceExperience.getFirst().get()));
+    }
+
+    /**
+     * Not stored in a field, because the environment can be set up again after this class is loaded.
+     */
+    private static ExtendedRandom random() {
+        return Environment.getInstance().getRandom();
     }
 }

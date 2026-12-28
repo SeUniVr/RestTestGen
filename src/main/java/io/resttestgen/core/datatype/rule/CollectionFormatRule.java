@@ -11,6 +11,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -81,5 +82,18 @@ public class CollectionFormatRule extends Rule {
     @Override
     public String getValueAsString() {
         return collectionFormat;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        CollectionFormatRule that = (CollectionFormatRule) o;
+        return Objects.equals(parameterNames, that.parameterNames) && Objects.equals(collectionFormat, that.collectionFormat);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(ruleType, parameterNames, collectionFormat);
     }
 }

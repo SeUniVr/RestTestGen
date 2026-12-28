@@ -21,7 +21,8 @@ public class RuleExtractorProxy {
 
     private static final Logger logger = LogManager.getLogger(RuleExtractorProxy.class);
     private static final OkHttpClient httpClient = new OkHttpClient();
-    private static final String baseUrl = "http://localhost:4000";
+    private static final String DEFAULT_BASE_URL = "http://localhost:4000";
+    private static String baseUrl = getBaseUrl(System.getenv("RULE_EXTRACTOR_URL"), null);
     private static final Gson gson = new Gson();
     private static final RuleFactory ruleFactory = new RuleFactory();
 
@@ -30,21 +31,42 @@ public class RuleExtractorProxy {
     private static int cacheCount = 0;
 
     /**
+     * @param variable the value of the environment variable RULE_EXTRACTOR_URL, that prevails. Null if it is not set.
+     * @param configured the address in the configuration of the strategy, null if it is not set.
+     * @return the address of the Rule Extractor, without final slashes.
+     */
+    static String getBaseUrl(String variable, String configured) {
+        String url = variable != null && !variable.isBlank() ? variable : configured;
+        return url == null || url.isBlank() ? DEFAULT_BASE_URL : url.trim().replaceAll("/+$", "");
+    }
+
+    /**
+     * Sets the address of the Rule Extractor, unless it is given by the environment variable RULE_EXTRACTOR_URL.
+     * @param url the address in the configuration of the strategy, null for the default one.
+     */
+    public static void setBaseUrl(String url) {
+        baseUrl = getBaseUrl(System.getenv("RULE_EXTRACTOR_URL"), url);
+    }
+
+    public static String getBaseUrl() {
+        return baseUrl;
+    }
+
+    /**
      * Checks if the rule extractor is online.
      * @return true if the Rule Extractor is online and operational, false otherwise.
      */
     public static boolean isOnline() {
-        Request request = new Request.Builder().url(baseUrl + "/status").build();
-        Call call = httpClient.newCall(request);
-        try {
-            Response response = call.execute();
-            if (response.isSuccessful()) {
-                return true;
-            }
-        } catch (IOException ignored) {
-        }
+        return isOnline(baseUrl);
+    }
 
-        return false;
+    static boolean isOnline(String url) {
+        // The address may also be invalid (e.g., without http://)
+        try (Response response = httpClient.newCall(new Request.Builder().url(url + "/status").build()).execute()) {
+            return response.isSuccessful();
+        } catch (IOException | IllegalArgumentException e) {
+            return false;
+        }
     }
 
     @NotNull

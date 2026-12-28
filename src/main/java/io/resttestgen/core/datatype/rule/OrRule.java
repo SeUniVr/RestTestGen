@@ -78,6 +78,12 @@ public class OrRule extends Rule {
             fineValidationTestSequenceAB.reset();
             Operation fineValidationOperationAB = fineValidationTestSequenceAB.getFirst().getFuzzedOperation();
             List<Parameter> parameters = getParametersInOperation(fineValidationOperationAB);
+
+            // The rule can not be validated if the operation does not have both parameters
+            if (parameters.size() < 2) {
+                return new HashSet<>();
+            }
+
             Parameter a = parameters.get(0);
             Parameter b = parameters.get(parameters.size() - 1);
             ParameterValueProvider parameterValueProvider = ParameterValueProviderCachedFactory.getParameterValueProvider(ParameterValueProviderType.ENUM_AND_EXAMPLE_PRIORITY);

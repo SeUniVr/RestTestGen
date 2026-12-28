@@ -118,14 +118,22 @@ public class NumberParameter extends LeafParameter {
 
         NumberParameter numberParameter = (NumberParameter) other;
         NumberParameter merged = new NumberParameter(this);
-        merged.maximum = this.maximum == null ?
-                numberParameter.maximum : numberParameter.maximum != null ? 
-                        Math.min(this.maximum, numberParameter.maximum) : null;
-        merged.minimum = this.minimum == null ?
-                numberParameter.minimum : numberParameter.minimum != null ?
-                Math.max(this.minimum, numberParameter.minimum) : null;
-        merged.exclusiveMaximum = this.exclusiveMaximum || numberParameter.exclusiveMaximum;
-        merged.exclusiveMinimum = this.exclusiveMinimum || numberParameter.exclusiveMinimum;
+
+        // Keep the most restrictive bounds, with their exclusive flags
+        if (numberParameter.maximum != null && (maximum == null || numberParameter.maximum <= maximum)) {
+            merged.maximum = numberParameter.maximum;
+            merged.exclusiveMaximum = numberParameter.exclusiveMaximum ||
+                    (exclusiveMaximum && numberParameter.maximum.equals(maximum));
+        }
+        if (numberParameter.minimum != null && (minimum == null || numberParameter.minimum >= minimum)) {
+            merged.minimum = numberParameter.minimum;
+            merged.exclusiveMinimum = numberParameter.exclusiveMinimum ||
+                    (exclusiveMinimum && numberParameter.minimum.equals(minimum));
+        }
+        if (numberParameter.type == ParameterType.INTEGER) {
+            merged.type = ParameterType.INTEGER;
+        }
+        merged.mergeCommonConstraints(numberParameter);
 
         return merged;
     }
@@ -308,7 +316,7 @@ public class NumberParameter extends LeafParameter {
                 if (type == ParameterType.INTEGER) {
                     return ParameterTypeFormat.INT32;
                 } else {
-                    switch (random.nextInt(0, 3)) {
+                    switch (random.nextInt(0, 4)) {
                         case 0:
                             return ParameterTypeFormat.INT32;
                         case 1:
@@ -331,14 +339,7 @@ public class NumberParameter extends LeafParameter {
 
     @Override
     public String getJsonString() {
-        String stringValue = getConcreteValue().toString();
-
-        // If the numeric value is integer (mathematical meaning, i.e., no decimal digits), print it without the .0
-        if (getConcreteValue() instanceof Double && ((Double) getConcreteValue()) % 1 == 0) {
-            stringValue = Long.toString(((Double) getConcreteValue()).longValue());
-        }
-
-        return getJsonHeading() + stringValue;
+        return getJsonHeading() + ObjectHelper.toStringWithoutDecimals(getConcreteValue());
     }
 
     private static boolean isNumeric(String str) {

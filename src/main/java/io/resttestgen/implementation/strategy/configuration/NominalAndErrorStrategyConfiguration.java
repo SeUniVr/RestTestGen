@@ -4,16 +4,8 @@ import io.resttestgen.core.testing.StrategyConfiguration;
 
 public class NominalAndErrorStrategyConfiguration extends StrategyConfiguration {
 
-    private long timeBudget = 0;
     private int numberOfSequences = 20;
-
-    public long getTimeBudget() {
-        return timeBudget;
-    }
-
-    public void setTimeBudget(long timeBudget) {
-        this.timeBudget = timeBudget;
-    }
+    private int maxErrorTimePercentage = 40; // 0-100, only used with a time budget
 
     public int getNumberOfSequences() {
         return numberOfSequences;
@@ -21,5 +13,13 @@ public class NominalAndErrorStrategyConfiguration extends StrategyConfiguration 
 
     public void setNumberOfSequences(int numberOfSequences) {
         this.numberOfSequences = numberOfSequences;
+    }
+
+    public int getMaxErrorTimePercentage() {
+        return maxErrorTimePercentage;
+    }
+
+    public void setMaxErrorTimePercentage(int maxErrorTimePercentage) {
+        this.maxErrorTimePercentage = maxErrorTimePercentage;
     }
 }

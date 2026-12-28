@@ -7,7 +7,9 @@ import io.resttestgen.core.datatype.parameter.*;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterLocation;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterStyle;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterType;
+import io.resttestgen.core.datatype.parameter.combined.CombinedSchemaParameter;
 import io.resttestgen.core.datatype.parameter.exceptions.ParameterCreationException;
+import io.resttestgen.core.datatype.parameter.leaves.GenericParameter;
 import io.resttestgen.core.datatype.parameter.leaves.LeafParameter;
 import io.resttestgen.core.datatype.parameter.visitor.Visitor;
 import io.resttestgen.core.openapi.EditReadOnlyOperationException;
@@ -37,14 +39,16 @@ public class ArrayParameter extends StructuredParameter {
     public ArrayParameter(Map<String, Object> schema, String name) {
         super(schema, name);
 
-        minItems = schema.containsKey("minItems") ?
-                OpenApiParser.safeGet(schema, "minItems", Double.class).intValue() :
+        // Constraints of path, query and header parameters are in their schema
+        Map<String, Object> constraints = schema.containsKey("schema") ? (Map<String, Object>) schema.get("schema") : schema;
+        minItems = constraints.containsKey("minItems") ?
+                OpenApiParser.safeGet(constraints, "minItems", Double.class).intValue() :
                 null;
-        maxItems = schema.containsKey("maxItems") ?
-                OpenApiParser.safeGet(schema, "maxItems", Double.class).intValue() :
+        maxItems = constraints.containsKey("maxItems") ?
+                OpenApiParser.safeGet(constraints, "maxItems", Double.class).intValue() :
                 null;
-        uniqueItems = schema.containsKey("uniqueItems") ?
-                OpenApiParser.safeGet(schema, "uniqueItems", Boolean.class) :
+        uniqueItems = constraints.containsKey("uniqueItems") ?
+                OpenApiParser.safeGet(constraints, "uniqueItems", Boolean.class) :
                 false;
 
         // Catch the difference between leaf and structured parameters
@@ -59,11 +63,11 @@ public class ArrayParameter extends StructuredParameter {
                 setReferenceElement(ParameterFactory.getParameter(items, this.name.toString()));
 
                 // Propagate example values to children
-                for (Object example : super.examples) {
-                    List<Object> exampleItems = (List<Object>) example;
-                    for (Object item : exampleItems) {
-                        referenceElement.addExample(item);
-                    }
+                readExamples(schema).forEach(this::addExample);
+
+                // A list as example of simple items (e.g., strings) gives many examples of them
+                if (referenceElement instanceof LeafParameter && !(referenceElement instanceof GenericParameter)) {
+                    readExamples(items).stream().filter(List.class::isInstance).forEach(this::addExample);
                 }
 
             } catch (UnsupportedSpecificationFeature e) {
@@ -123,12 +127,32 @@ public class ArrayParameter extends StructuredParameter {
             throw new EditReadOnlyOperationException(getOperation());
         }
 
-        if (referenceElement != null && referenceElement.equals(parameter)) {
+        // Compare the instances, because elements with different values are equal
+        if (removeElement(parameter)) {
+            return true;
+        }
+
+        if (referenceElement != null && referenceElement == parameter) {
             setReferenceElement(null);
             return true;
         }
 
         return false;
+    }
+
+    /**
+     * Elements are replaced in the same position.
+     */
+    @Override
+    protected boolean replaceChild(Parameter child, Parameter newChild) {
+        for (int i = 0; i < elements.size(); i++) {
+            if (elements.get(i) == child) {
+                newChild.setParent(this);
+                elements.set(i, newChild);
+                return true;
+            }
+        }
+        return child == referenceElement && super.replaceChild(child, newChild);
     }
 
     @Override
@@ -168,9 +192,17 @@ public class ArrayParameter extends StructuredParameter {
                     + other.getClass() + " one.");
         }
 
-        ArrayParameter stringParameter = (ArrayParameter) other;
+        ArrayParameter arrayParameter = (ArrayParameter) other;
         ArrayParameter merged = new ArrayParameter(this);
-        merged.setReferenceElement(referenceElement.merge(stringParameter.referenceElement));
+        merged.setReferenceElement(ParameterUtils.merge(referenceElement, arrayParameter.referenceElement));
+        if (arrayParameter.minItems != null && (minItems == null || arrayParameter.minItems > minItems)) {
+            merged.minItems = arrayParameter.minItems;
+        }
+        if (arrayParameter.maxItems != null && (maxItems == null || arrayParameter.maxItems < maxItems)) {
+            merged.maxItems = arrayParameter.maxItems;
+        }
+        merged.uniqueItems = uniqueItems || arrayParameter.uniqueItems;
+        merged.mergeCommonConstraints(arrayParameter);
 
         return merged;
     }
@@ -211,8 +243,19 @@ public class ArrayParameter extends StructuredParameter {
         this.uniqueItems = uniqueItems;
     }
 
+    /**
+     * Finds exactly the given element. Other elements with different values can be equal to it.
+     * @return the index of the element, or -1.
+     */
     public int indexOf(Parameter element) {
-        return elements.indexOf(element);
+        int index = 0;
+        for (Parameter e : elements) {
+            if (e == element) {
+                return index;
+            }
+            index++;
+        }
+        return -1;
     }
 
     @Override
@@ -267,6 +310,11 @@ public class ArrayParameter extends StructuredParameter {
                     //logger.warn("Empty valued parameter '" + e.getName() + "' found. It will be removed.");
                     elementsToRemove.add(e);
                 }
+            } else if (e instanceof CombinedSchemaParameter) {
+                // Remove combined schemas that were not resolved
+                if (!e.hasValue()) {
+                    elementsToRemove.add(e);
+                }
             } else if (StructuredParameter.class.isAssignableFrom(e.getClass())) {
                 StructuredParameter structuredE = (StructuredParameter) e;
                 structuredE.removeUninitializedParameters();
@@ -278,7 +326,7 @@ public class ArrayParameter extends StructuredParameter {
             }
         });
 
-        newElements.removeAll(elementsToRemove);
+        newElements.removeIf(e -> elementsToRemove.stream().anyMatch(toRemove -> toRemove == e));
 
         this.elements = newElements;
     }
@@ -300,7 +348,7 @@ public class ArrayParameter extends StructuredParameter {
             throw new EditReadOnlyOperationException(getOperation());
         }
 
-        return elements.remove(element);
+        return elements.removeIf(e -> e == element);
     }
 
     /**
@@ -346,16 +394,31 @@ public class ArrayParameter extends StructuredParameter {
             throw new EditReadOnlyOperationException(getOperation());
         }
 
-        if (!super.addExample(o)) {
-            return false;
+        if (referenceElement == null) {
+            return super.addExample(o);
         }
 
-        @SuppressWarnings("unchecked")
-        List<Object> exampleItems = (List<Object>) o;
+        // A single value instead of a list is an example of the items
+        if (!(o instanceof List)) {
+            return o != null && !o.toString().isEmpty() && referenceElement.addExample(o);
+        }
+
         // Propagate example values to children
-        exampleItems.forEach(item -> referenceElement.addExample(item));
+        super.addExample(o);
+        ((List<?>) o).forEach(item -> referenceElement.addExample(item));
 
         return true;
+    }
+
+    @Override
+    protected boolean storeExample(Object example) {
+        // Single values are examples of the items, that may not exist yet
+        return example instanceof List && super.storeExample(example);
+    }
+
+    private String joinElements(String separator) {
+        return elements.stream().map(e -> e.getValueAsFormattedString(ParameterStyle.SIMPLE))
+                .collect(Collectors.joining(separator));
     }
 
     public String getValueAsFormattedString (ParameterStyle style, boolean explode) {
@@ -430,24 +493,10 @@ public class ArrayParameter extends StructuredParameter {
                 return stringBuilder.toString();
 
             case SPACE_DELIMITED:
-                elements.forEach(e -> {
-                    stringBuilder.append(e.getValueAsFormattedString(ParameterStyle.SIMPLE));
-                    stringBuilder.append("%20");
-                });
-                if (stringBuilder.length() > 0) {
-                    return stringBuilder.substring(0, stringBuilder.length() - 3);
-                }
-                return stringBuilder.toString();
+                return getName() + "=" + joinElements("%20");
 
             case PIPE_DELIMITED:
-                elements.forEach(e -> {
-                    stringBuilder.append(e.getValueAsFormattedString(ParameterStyle.SIMPLE));
-                    stringBuilder.append("|");
-                });
-                if (stringBuilder.charAt(stringBuilder.length() - 1) == '|') {
-                    stringBuilder.deleteCharAt(stringBuilder.length() - 1);
-                }
-                return stringBuilder.toString();
+                return getName() + "=" + joinElements("|");
 
             case DEEP_OBJECT:
             default:
@@ -542,12 +591,19 @@ public class ArrayParameter extends StructuredParameter {
         int end = jsonPath.indexOf("]");
 
         if (start >= 0 && end >= 0) {
-            int elementIndex = Integer.parseInt(jsonPath.substring(start + 1, end));
+            int elementIndex;
+            try {
+                elementIndex = Integer.parseInt(jsonPath.substring(start + 1, end));
+            } catch (NumberFormatException e) {
+                return null;
+            }
             // Index -1 stands for reference element
             if (elementIndex == -1) {
-                return referenceElement.getParameterFromJsonPath(jsonPath.substring(end + 1));
+                return end + 1 == jsonPath.length() ? referenceElement :
+                        referenceElement.getParameterFromJsonPath(jsonPath.substring(end + 1));
             } else if (elementIndex >= 0 && elementIndex < elements.size()) {
-                return elements.get(elementIndex).getParameterFromJsonPath(jsonPath.substring(end + 1));
+                return end + 1 == jsonPath.length() ? elements.get(elementIndex) :
+                        elements.get(elementIndex).getParameterFromJsonPath(jsonPath.substring(end + 1));
             } else {
                 // Index is invalid
                 return null;

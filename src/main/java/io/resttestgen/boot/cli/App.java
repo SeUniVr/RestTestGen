@@ -1,6 +1,7 @@
 package io.resttestgen.boot.cli;
 
 import io.resttestgen.boot.Configuration;
+import io.resttestgen.boot.InvalidConfigurationException;
 import io.resttestgen.boot.Starter;
 import io.resttestgen.core.openapi.InvalidOpenApiException;
 import org.apache.logging.log4j.Level;
@@ -8,7 +9,9 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.core.config.Configurator;
 
+import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.util.List;
 
 /**
  * CLI application
@@ -16,13 +19,14 @@ import java.io.IOException;
 public class App {
 
     private static final Logger logger = LogManager.getLogger(App.class);
-    private static final String toolVersion = "25.12";
+    private static final String toolVersion = "26.12";
     private static final String messageHeader = "RestTestGen CLI " + toolVersion;
     private static final String helpMessage = messageHeader + "\n"
             + "Arguments:\n"
             + "   (OPTIONAL)  -a  API under test. Default: Book Store.\n"
             + "   (OPTIONAL)  -s  testing strategy class name. Default: NominalAndErrorStrategy.\n"
             + "   (OPTIONAL)  -l  log verbosity level (DEBUG, INFO, WARN, ERROR). Default: INFO.\n"
+            + "   (OPTIONAL)  -t  time budget: maximum duration of the test in seconds. Default: 0 (no limit).\n"
             + "   (OPTIONAL)  -h  shows this message.";
 
     /**
@@ -38,22 +42,31 @@ public class App {
         Configurator.setRootLevel(Level.INFO);
         logger.info(messageHeader + " started.");
 
-        // Configuration: the constructor loads the configuration from file, if available, or uses default
-        Configuration configuration;
         try {
-            configuration = Configuration.fromFile();
-        } catch (IOException e) {
-            configuration = Configuration.defaultConfiguration();
-            logger.info("Configuration file not found. Using default configuration.");
-        }
 
-        // Check CLI arguments and overwrite configuration of specified arguments
-        checkArguments(args, configuration);
+            // Load the configuration from file, if available, or use the default one
+            Configuration configuration;
+            try {
+                configuration = Configuration.fromFile();
+            } catch (IOException e) {
+                configuration = Configuration.defaultConfiguration();
+                logger.info("Configuration file not found. Using default configuration.");
+            }
 
-        // Start RestTestGen using the starter class
-        try {
+            // Check CLI arguments and overwrite configuration of specified arguments
+            checkArguments(args, configuration);
+            logger.info("Log verbosity level: {}.", configuration.getLogVerbosity());
+            Configurator.setRootLevel(configuration.getLogVerbosity());
+
+            // Start RestTestGen using the starter class
             Starter.start(configuration);
-            logger.info("RestTestGen execution completed successfully. Results are available in the results folder.");
+            logger.info("RestTestGen terminated. Results are available in the results folder.");
+        } catch (InvalidConfigurationException e) {
+            logger.error("The configuration is not valid. {}", e.getMessage());
+            System.exit(-1);
+        } catch (FileNotFoundException e) {
+            logger.error(e.getMessage());
+            System.exit(-1);
         } catch (InvalidOpenApiException e) {
             logger.error("The provided OpenAPI specification is not valid. {}", e.getMessage());
             System.exit(-1);
@@ -84,19 +97,13 @@ public class App {
     private static void checkArguments(String[] args, Configuration configuration) {
         CommandOptions cmd = new CommandOptions(args);
 
+        List<String> unknownArguments = cmd.getUnknownArguments(List.of("-a", "-s", "-l", "-t"));
+        if (!unknownArguments.isEmpty()) {
+            logger.warn("Ignoring unknown arguments: {}. Use -h for the available ones.", String.join(" ", unknownArguments));
+        }
+
         if (cmd.hasOption("-l")) {
-            if (cmd.valueOf("-l").equalsIgnoreCase("DEBUG")) {
-                Configurator.setRootLevel(Level.DEBUG);
-                logger.info("Log verbosity level set to DEBUG.");
-            } else if (cmd.valueOf("-l").equalsIgnoreCase("INFO")) {
-                logger.info("Log verbosity level set to INFO.");
-            } else if (cmd.valueOf("-l").equalsIgnoreCase("WARN")) {
-                Configurator.setRootLevel(Level.WARN);
-            } else if (cmd.valueOf("-l").equalsIgnoreCase("ERROR")) {
-                Configurator.setRootLevel(Level.ERROR);
-            } else {
-                logger.warn("The provided value for -l argument is not valid. Log verbosity level set to info.");
-            }
+            configuration.setLogVerbosity(cmd.valueOf("-l"));
         }
 
         if (cmd.hasOption("-a")) {
@@ -105,6 +112,10 @@ public class App {
 
         if (cmd.hasOption("-s")) {
             configuration.setStrategyClassName(cmd.valueOf("-s"));
+        }
+
+        if (cmd.hasOption("-t")) {
+            configuration.setTimeBudget(cmd.valueOf("-t"));
         }
     }
 }

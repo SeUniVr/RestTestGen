@@ -69,4 +69,11 @@ public class ParameterValueProviderCachedFactory {
         }
         return cache.get(type);
     }
+
+    /**
+     * Discards the providers, that hold the dictionaries of the current environment.
+     */
+    public static void reset() {
+        cache.clear();
+    }
 }

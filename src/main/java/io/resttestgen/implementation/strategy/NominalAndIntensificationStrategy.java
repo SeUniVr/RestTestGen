@@ -28,13 +28,16 @@ public class NominalAndIntensificationStrategy extends Strategy {
 
         // According to the order provided by the graph, execute the nominal fuzzer
         OperationsSorter sorter = new GraphBasedOperationsSorter();
-        while (!sorter.isEmpty()) {
+        while (!sorter.isEmpty() && !isTimeOver()) {
             Operation operationToTest = sorter.getFirst();
             logger.debug("Testing operation {}", operationToTest);
             NominalFuzzer nominalFuzzer = new NominalFuzzer(operationToTest);
             List<TestSequence> nominalSequences = nominalFuzzer.generateTestSequences(1);
 
             for (TestSequence testSequence : nominalSequences) {
+                if (isTimeOver()) {
+                    break;
+                }
 
                 // Run test sequence
                 TestRunner testRunner = TestRunner.getInstance();
@@ -55,7 +58,7 @@ public class NominalAndIntensificationStrategy extends Strategy {
                 }
 
                 // If interaction in test sequence is successful, start with intensification testing
-                if (testSequence.getFirst().getResponseStatusCode().isSuccessful()) {
+                if (testSequence.isExecuted() && testSequence.getFirst().getResponseStatusCode().isSuccessful()) {
 
                     logger.info("Successful interaction: starting intensification testing.");
 

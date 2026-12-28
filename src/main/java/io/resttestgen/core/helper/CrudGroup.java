@@ -1,5 +1,6 @@
 package io.resttestgen.core.helper;
 
+import io.resttestgen.core.Environment;
 import io.resttestgen.core.datatype.OperationSemantics;
 import io.resttestgen.core.datatype.parameter.Parameter;
 import io.resttestgen.core.openapi.OpenApi;
@@ -54,7 +55,7 @@ public class CrudGroup {
 
     // Returns a random operation among those with a given CRUD semantics
     public Operation pickRandomOperation(OperationSemantics operationSemantics) {
-        Random random = new Random(); // FIXME: use global random
+        Random random = Environment.getInstance().getRandom();
         List<Operation> matchingOperations = operations.stream()
                 .filter(o -> o.getCrudSemantics() == operationSemantics).collect(Collectors.toList());
         return matchingOperations.get(random.nextInt(matchingOperations.size()));

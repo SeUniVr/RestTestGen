@@ -1,5 +1,6 @@
 package io.resttestgen.core.datatype.parameter.leaves;
 
+import com.google.gson.GsonBuilder;
 import io.resttestgen.core.datatype.parameter.Parameter;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterType;
 import io.resttestgen.core.datatype.parameter.visitor.Visitor;
@@ -49,7 +50,7 @@ public class GenericParameter extends LeafParameter {
 
     @Override
     public String getJsonString() {
-        return getJsonHeading() + getConcreteValue().toString();
+        return getJsonHeading() + new GsonBuilder().serializeNulls().create().toJson(getConcreteValue());
     }
 
     @Override

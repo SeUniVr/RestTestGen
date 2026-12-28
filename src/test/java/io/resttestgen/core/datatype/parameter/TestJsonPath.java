@@ -1,87 +1,98 @@
 package io.resttestgen.core.datatype.parameter;
 
-
 import io.resttestgen.boot.ApiUnderTest;
 import io.resttestgen.boot.Starter;
 import io.resttestgen.core.Environment;
+import io.resttestgen.core.datatype.parameter.leaves.LeafParameter;
+import io.resttestgen.core.datatype.parameter.structured.ArrayParameter;
+import io.resttestgen.core.datatype.parameter.structured.StructuredParameter;
+import io.resttestgen.core.openapi.Operation;
+import io.resttestgen.core.testing.TestInteraction;
+import io.resttestgen.implementation.interactionprocessor.JsonParserInteractionProcessor;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.lang.reflect.InvocationTargetException;
+import java.util.List;
+import java.util.stream.Collectors;
 
-/*
-To use this test, set the parameter "specificationFileName" with the openApi "testOpenApi.json" in the json-path test api.
-Run Prism with the following command : "prism mock https://Path/To/OpenapiTest/testOpenApi.json -p 4010".
-Prism requires NodeJS for the installation: npm install -g @stoplight/prism-cli
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * JSON paths identify exactly one parameter in a body, also if it is an element of an array.
  */
-
 public class TestJsonPath {
+
     private static Environment environment;
 
-
     @BeforeAll
-    public static void setUp() throws IOException, InterruptedException, InvocationTargetException, NoSuchMethodException, InstantiationException, IllegalAccessException {
+    public static void setUp() throws IOException {
         environment = Starter.initEnvironment(ApiUnderTest.loadApiFromFile("petstore"));
     }
 
-    /*@Test
-    public void testJsonPaths() {
-
+    @Test
+    public void testSchemas() {
+        int count = 0;
         for (Operation operation : environment.getOpenAPI().getOperations()) {
-
-            NominalFuzzer nominalFuzzer = new NominalFuzzer(operation);
-            List<TestSequence> nominalSequences = nominalFuzzer.generateTestSequences(1);
-
-            for (TestSequence testSequence : nominalSequences) {
-
-                // Run test sequence
-                TestRunner testRunner = TestRunner.getInstance();
-                testRunner.run(testSequence);
-
-                TestInteraction testInteraction = testSequence.getFirst();
-                System.out.println("\n OPERATION: "+testInteraction.getOperation().getOperationId() +"\tBODY_RESPONSE: "+testInteraction.getResponseBody());
-                for(ParameterLeaf parameter : testInteraction.getOperation().getResponseBody().getLeaves()){
-                    String path = parameter.getJsonPath();
-
-
-                    Object result = JsonPath.read(testInteraction.getResponseBody(),path);
-                    System.out.println("\tPARAMETER: "+parameter +"\tJSON_PATH: "+path +"\tVALUE: "+ result);
-                    assertNotNull(result);
-
-                    System.out.println("\n PROVA: "+testInteraction.getOperation().getResponseBody().getElementByJsonPath(path));
-
-                }
+            if (operation.getRequestBody() != null) {
+                count += checkReferenceLeaves(operation.getRequestBody());
+            }
+            for (Parameter responseBody : operation.getOutputParameters().values()) {
+                count += checkReferenceLeaves(responseBody);
             }
         }
-    }*/
+        assertTrue(count > 0);
+    }
 
     @Test
-    public void testGetElementByJsonPath() {
-        /*for (Operation operation : environment.getOpenAPI().getOperations()) {
-            System.out.println("OPERATION: " + operation);
-            Parameter requestBody = operation.getRequestBody();
-            Parameter responseBody = operation.getOutputParameters().get("200");
+    public void testElementsOfArrays() {
+        StructuredParameter body = parse("{\"id\": 1, \"tags\": [{\"id\": 2}, {\"id\": 3}], \"photoUrls\": [\"a\", \"b\", \"c\"]}");
+        assertEquals(List.of("$['id'] 1", "$['photoUrls'][0] a", "$['photoUrls'][1] b", "$['photoUrls'][2] c",
+                        "$['tags'][0]['id'] 2", "$['tags'][1]['id'] 3"),
+                ParameterUtils.getLeaves(body).stream()
+                        .map(leaf -> leaf.getJsonPath() + " " + leaf.getConcreteValue()).sorted().collect(Collectors.toList()));
+        for (LeafParameter leaf : ParameterUtils.getLeaves(body)) {
+            assertSame(leaf, body.getParameterFromJsonPath(leaf.getJsonPath()));
+        }
+        for (String path : List.of("$['photoUrls'][3]", "$['photoUrls']['id']", "$['none']", "$['none']['id']", "$")) {
+            assertNull(body.getParameterFromJsonPath(path), path);
+        }
+        StructuredParameter brackets = parse("{\"ids[]\": [1, 2]}");
+        assertEquals("2", ParameterUtils.getLeaves(brackets).stream().filter(l -> l == brackets.getParameterFromJsonPath("$['ids[]'][1]"))
+                .findFirst().orElseThrow().getConcreteValue().toString());
+    }
 
-            System.out.println("REQUEST:");
-            if (requestBody != null) {
-                for (LeafParameter leaf : getReferenceLeaves(requestBody)) {
-                    String jsonPath = leaf.getJsonPath();
-                    System.out.println(jsonPath);
-                    Parameter parameter = requestBody.getParameterFromJsonPath(jsonPath);
-                    Assertions.assertEquals(leaf, parameter);
-                }
-            }
+    @Test
+    public void testRemovalOfElements() {
+        ArrayParameter array = (ArrayParameter) parse("[\"a\", \"b\", \"c\"]");
+        assertTrue(array.removeElement(array.getElements().get(1)));
+        assertEquals("[\"a\", \"c\"]", array.getJsonString());
 
-            System.out.println("RESPONSE:");
-            if (responseBody != null) {
-                for (LeafParameter leaf : getReferenceLeaves(responseBody)) {
-                    String jsonPath = leaf.getJsonPath();
-                    System.out.println(jsonPath);
-                    Parameter parameter = responseBody.getParameterFromJsonPath(jsonPath);
-                    Assertions.assertEquals(leaf, parameter);
-                }
-            }
-        }*/
+        // An element of another array
+        assertFalse(array.removeElement(((ArrayParameter) parse("[\"a\"]")).getElements().get(0)));
+        assertEquals("[\"a\", \"c\"]", array.getJsonString());
+    }
+
+    @Test
+    public void testRemovalOfElementsWithoutValue() {
+        ArrayParameter array = (ArrayParameter) parse("[\"a\", \"b\", \"c\"]");
+        ((LeafParameter) array.getElements().get(1)).removeValue();
+        array.removeUninitializedParameters();
+        assertEquals("[\"a\", \"c\"]", array.getJsonString());
+    }
+
+    private static int checkReferenceLeaves(Parameter body) {
+        for (LeafParameter leaf : ParameterUtils.getReferenceLeaves(body)) {
+            assertSame(leaf, body.getParameterFromJsonPath(leaf.getJsonPath()), leaf.getJsonPath());
+        }
+        return ParameterUtils.getReferenceLeaves(body).size();
+    }
+
+    private static StructuredParameter parse(String responseBody) {
+        Operation operation = environment.getOpenAPI().getOperations().iterator().next().deepClone();
+        TestInteraction interaction = new TestInteraction(operation);
+        interaction.setResponseBody(responseBody);
+        new JsonParserInteractionProcessor().process(interaction);
+        return operation.getResponseBody();
     }
 }

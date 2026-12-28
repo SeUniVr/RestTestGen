@@ -72,6 +72,7 @@ public enum ParameterTypeFormat {
             case ("decimal"):
                 return DECIMAL;
             case ("byte"):
+            case ("base64"):
                 return BYTE;
             case ("binary"):
                 return BINARY;

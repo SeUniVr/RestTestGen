@@ -13,12 +13,14 @@ import io.resttestgen.core.datatype.parameter.leaves.LeafParameter;
 import io.resttestgen.core.datatype.parameter.structured.ArrayParameter;
 import io.resttestgen.core.datatype.parameter.structured.ObjectParameter;
 import io.resttestgen.core.helper.CrudGroup;
+import io.resttestgen.core.helper.ObjectHelper;
 import io.resttestgen.core.openapi.Operation;
 import io.resttestgen.core.testing.Fuzzer;
 import io.resttestgen.core.testing.TestInteraction;
 import io.resttestgen.core.testing.TestRunner;
 import io.resttestgen.core.testing.TestSequence;
 import io.resttestgen.core.testing.parametervalueprovider.ParameterValueProviderCachedFactory;
+import io.resttestgen.implementation.helper.CombinedSchemasResolver;
 import io.resttestgen.implementation.parametervalueprovider.ParameterValueProviderType;
 import io.resttestgen.implementation.parametervalueprovider.multi.KeepLastIdParameterValueProvider;
 import io.resttestgen.implementation.parametervalueprovider.multi.RandomProviderParameterValueProvider;
@@ -45,7 +47,7 @@ public class MassAssignmentFuzzer extends Fuzzer {
     private static final Logger logger = LogManager.getLogger(MassAssignmentFuzzer.class);
     private static final int MAX_FUZZING_ATTEMPTS = 12;
     private static final int MAX_SEQUENCE_RETRY_ATTEMPTS = 5;
-    private static final TestRunner testRunner = TestRunner.getInstance();
+    private static final int MAX_VALUE_CHANGE_ATTEMPTS = 100;
 
     private boolean useInferredCRUDInformation;
 
@@ -80,9 +82,9 @@ public class MassAssignmentFuzzer extends Fuzzer {
         // Compute consumer parameters, as the input of consumer operations (create and update operations)
         this.consumerParameterNames = new HashSet<>();
         createOperations.forEach(o -> consumerParameterNames.addAll(o.getAllRequestParameters().stream()
-                .map(Parameter::getNormalizedName).collect(Collectors.toSet())));
+                .filter(this::isConsumed).map(Parameter::getNormalizedName).collect(Collectors.toSet())));
         updateOperations.forEach(o -> consumerParameterNames.addAll(o.getAllRequestParameters().stream()
-                .map(Parameter::getNormalizedName).collect(Collectors.toSet())));
+                .filter(this::isConsumed).map(Parameter::getNormalizedName).collect(Collectors.toSet())));
 
         // Compute set of read-only parameter normalized names
         readOnlyParameterNames = new HashSet<>(Sets.difference(producerParameterNames, consumerParameterNames));
@@ -124,6 +126,16 @@ public class MassAssignmentFuzzer extends Fuzzer {
         //System.out.println("\nRead only parameters: " + readOnlyParameterNames);
     }
 
+    /**
+     * Properties declared as read-only are not consumed, so they are injected. Resource identifiers are not: with a
+     * different identifier, the following read operations could not find the resource.
+     */
+    private boolean isConsumed(Parameter parameter) {
+        return !parameter.isExcludedFromRequests() || readOperations.stream()
+                .flatMap(o -> getSuccessfulOutputReferenceLeaves(o).stream()).filter(this::isCrudResourceIdentifier)
+                .anyMatch(leaf -> leaf.getNormalizedName().equals(parameter.getNormalizedName()));
+    }
+
     private Set<String> getStringSetFromNormalizedNameSet(Set<NormalizedParameterName> normalizedParameterNames) {
         Set<String> set = new HashSet<>();
         normalizedParameterNames.forEach(n -> set.add(n.toString()));
@@ -155,6 +167,11 @@ public class MassAssignmentFuzzer extends Fuzzer {
 
             for (Operation createOperation : createOperations) {
 
+                // Parameters are only injected in the objects of bodies
+                if (createOperation.getRequestBody() == null || createOperation.getRequestBody() instanceof LeafParameter) {
+                    continue;
+                }
+
                 // If the create operation does not output a resource identifier, the use only read-multi operations,
                 // and execute the read-multi operation before and after creating the resource to determine with a diff
                 // what is the identifier of the created resource.
@@ -170,7 +187,7 @@ public class MassAssignmentFuzzer extends Fuzzer {
 
                     int remainingSequenceAttempts = MAX_SEQUENCE_RETRY_ATTEMPTS;
 
-                    while (remainingSequenceAttempts > 0) {
+                    while (remainingSequenceAttempts > 0 && !Environment.getInstance().getTimeBudget().isOver()) {
 
                         try {
 
@@ -204,7 +221,7 @@ public class MassAssignmentFuzzer extends Fuzzer {
                                 TestInteraction readInteraction =
                                         new TestInteraction(finalTestSequence.get(0).getFuzzedOperation().deepClone());
                                 TestSequence readSequence = new TestSequence(this, readInteraction);
-                                testRunner.run(readSequence);
+                                TestRunner.getInstance().run(readSequence);
                                 finalTestSequence.append(readSequence);
                                 resourceIdentifierValue = extractNewlyCreatedResourceIdentifier(finalTestSequence.get(0).getFuzzedOperation(),
                                         readSequence.get(0).getFuzzedOperation());
@@ -271,9 +288,14 @@ public class MassAssignmentFuzzer extends Fuzzer {
 
                     for (Operation updateOperation : updateOperations) {
 
+                        // Parameters are only injected in the objects of bodies
+                        if (updateOperation.getRequestBody() == null || updateOperation.getRequestBody() instanceof LeafParameter) {
+                            continue;
+                        }
+
                         int remainingSequenceAttempts = MAX_SEQUENCE_RETRY_ATTEMPTS;
 
-                        while (remainingSequenceAttempts > 0) {
+                        while (remainingSequenceAttempts > 0 && !Environment.getInstance().getTimeBudget().isOver()) {
 
                             try {
 
@@ -307,7 +329,7 @@ public class MassAssignmentFuzzer extends Fuzzer {
                                     TestInteraction readInteraction =
                                             new TestInteraction(finalTestSequence.get(0).getFuzzedOperation().deepClone());
                                     TestSequence readSequence = new TestSequence(this, readInteraction);
-                                    testRunner.run(readSequence);
+                                    TestRunner.getInstance().run(readSequence);
                                     finalTestSequence.append(readSequence);
                                     resourceIdentifierValue = extractNewlyCreatedResourceIdentifier(finalTestSequence.get(0).getFuzzedOperation(),
                                             readSequence.get(0).getFuzzedOperation());
@@ -325,7 +347,7 @@ public class MassAssignmentFuzzer extends Fuzzer {
                                     TestInteraction readInteraction =
                                             new TestInteraction(finalTestSequence.get(0).getFuzzedOperation().deepClone());
                                     TestSequence readSequence = new TestSequence(this, readInteraction);
-                                    testRunner.run(readSequence);
+                                    TestRunner.getInstance().run(readSequence);
                                     finalTestSequence.append(readSequence);
                                 } else {
                                     TestSequence readSequence = fuzzUntilSuccessful(readOperation, resourceIdentifierValue);
@@ -402,15 +424,15 @@ public class MassAssignmentFuzzer extends Fuzzer {
     }
 
     private TestSequence fuzzUntilSuccessful(Operation operation, Object identifierValue) throws RuntimeException {
-        for (int i = 0; i < MAX_FUZZING_ATTEMPTS; i++) {
+        for (int i = 0; i < MAX_FUZZING_ATTEMPTS && !Environment.getInstance().getTimeBudget().isOver(); i++) {
             NominalFuzzer nominalFuzzer = new NominalFuzzer(operation.deepClone());
             KeepLastIdParameterValueProvider keepLastIdParameterValueProvider = (KeepLastIdParameterValueProvider) ParameterValueProviderCachedFactory.getParameterValueProvider(ParameterValueProviderType.KEEP_LAST_ID);
             keepLastIdParameterValueProvider.setUseInferredCrudSemantics(true);
             keepLastIdParameterValueProvider.setCurrentIdValue(identifierValue);
             nominalFuzzer.setParameterValueProvider(keepLastIdParameterValueProvider);
             TestSequence testSequence = nominalFuzzer.generateTestSequences(1).get(0);
-            testRunner.run(testSequence);
-            if (testSequence.get(0).getResponseStatusCode().isSuccessful()) {
+            TestRunner.getInstance().run(testSequence);
+            if (testSequence.isExecuted() && testSequence.get(0).getResponseStatusCode().isSuccessful()) {
                 return testSequence;
             }
         }
@@ -422,6 +444,9 @@ public class MassAssignmentFuzzer extends Fuzzer {
 
         // The injected operation is the operation to inject, to which the read-only parameter will be added
         Operation injectedOperation = operationToInject.deepClone();
+
+        // Choose the schema of combined bodies now, to not lose the injected parameter later
+        CombinedSchemasResolver.resolve(injectedOperation);
 
         // Find read-only parameter in read-only operation, siblings are the leaf at the same level
         LeafParameter foundLeaf = null;
@@ -445,6 +470,14 @@ public class MassAssignmentFuzzer extends Fuzzer {
 
         // We try to find the more correct location for injection, by maximizing the common siblings
         for (ObjectParameter object : getReferenceObjects(injectedOperation.getRequestBody())) {
+
+            // Read-only properties are injected where they are declared
+            if (object.getProperties().stream().anyMatch(property -> property.isExcludedFromRequests() &&
+                    property.getNormalizedName().equals(normalizedParameterName))) {
+                mostSimilarObject = object;
+                break;
+            }
+
             List<NormalizedParameterName> objectParameters = object.getProperties().stream()
                     .map(Parameter::getNormalizedName).collect(Collectors.toList());
 
@@ -462,6 +495,13 @@ public class MassAssignmentFuzzer extends Fuzzer {
             injectedLeaf.addTag("injected");
             injectedLeaf.setParent(mostSimilarObject);
             injectedLeaf.setRequired(true);
+
+            // Replace the property left empty because read-only, if any
+            for (Parameter property : List.copyOf(mostSimilarObject.getProperties())) {
+                if (property.getName().equals(injectedLeaf.getName())) {
+                    mostSimilarObject.removeChild(property);
+                }
+            }
             mostSimilarObject.addChild(injectedLeaf);
         }
 
@@ -483,7 +523,7 @@ public class MassAssignmentFuzzer extends Fuzzer {
                     if (leaf.getConcreteValue() instanceof Boolean) {
                         leaf.setValueManually(!((Boolean) leaf.getConcreteValue()));
                     } else if (leaf.isEnum()) {
-                        Set<Object> possibleValues = leaf.getEnumValues();
+                        Set<Object> possibleValues = new HashSet<>(leaf.getEnumValues());
                         possibleValues.remove(leaf.getConcreteValue());
                         Optional<Object> selectedValue =
                                 Environment.getInstance().getRandom().nextElement(possibleValues);
@@ -495,8 +535,11 @@ public class MassAssignmentFuzzer extends Fuzzer {
                         }
                     } else {
                         RandomProviderParameterValueProvider valueProvider = (RandomProviderParameterValueProvider) ParameterValueProviderCachedFactory.getParameterValueProvider(ParameterValueProviderType.RANDOM_PROVIDER);
-                        leaf.setValueWithProvider(valueProvider);
-                        while (leaf.getConcreteValue().toString().equals(leaf.getConcreteValue().toString())) {
+                        String previousValue = String.valueOf(leaf.getConcreteValue());
+
+                        // Some parameters only have one possible value
+                        for (int i = 0; i < MAX_VALUE_CHANGE_ATTEMPTS &&
+                                previousValue.equals(String.valueOf(leaf.getConcreteValue())); i++) {
                             leaf.setValueWithProvider(valueProvider);
                         }
                     }
@@ -540,6 +583,9 @@ public class MassAssignmentFuzzer extends Fuzzer {
         for (TestInteraction interaction : toReplayTestSequence) {
             if (getCRUDSemantics(interaction.getFuzzedOperation()).equals(OperationSemantics.CREATE)) {
                 for (LeafParameter leaf : interaction.getFuzzedOperation().getLeaves()) {
+                    if (leaf.isExcludedFromRequests()) {
+                        continue;
+                    }
                     if (isCrudResourceIdentifier(leaf) || leaf.getNormalizedName().toString().toLowerCase().endsWith("id") ||
                             leaf.getNormalizedName().toString().toLowerCase().endsWith("nam") ||
                             leaf.getNormalizedName().toString().toLowerCase().endsWith("name")) {
@@ -550,6 +596,9 @@ public class MassAssignmentFuzzer extends Fuzzer {
             }
             if (getCRUDSemantics(interaction.getFuzzedOperation()).equals(OperationSemantics.UPDATE)) {
                 for (LeafParameter leaf : interaction.getFuzzedOperation().getLeaves()) {
+                    if (leaf.isExcludedFromRequests()) {
+                        continue;
+                    }
                     if (!isCrudResourceIdentifier(leaf)  && (leaf.getNormalizedName().toString().toLowerCase().endsWith("id") ||
                             leaf.getNormalizedName().toString().toLowerCase().endsWith("nam") ||
                             leaf.getNormalizedName().toString().toLowerCase().endsWith("name"))) {
@@ -565,7 +614,7 @@ public class MassAssignmentFuzzer extends Fuzzer {
             subsequenceSize = 3;
         }
 
-        testRunner.run(toReplayTestSequence.getSubSequence(0, subsequenceSize));
+        TestRunner.getInstance().run(toReplayTestSequence.getSubSequence(0, subsequenceSize));
 
         Object newIdentifierValue;
 
@@ -580,13 +629,15 @@ public class MassAssignmentFuzzer extends Fuzzer {
 
         for (TestInteraction interaction : secondPart) {
             for (LeafParameter leaf : interaction.getFuzzedOperation().getLeaves()) {
-                if (isCrudResourceIdentifier(leaf) && leaf.getConcreteValue().toString().equals(currentIdValue.toString())) {
+                if (isCrudResourceIdentifier(leaf) && leaf.getConcreteValue() != null &&
+                        ObjectHelper.toStringWithoutDecimals(leaf.getConcreteValue())
+                                .equals(ObjectHelper.toStringWithoutDecimals(currentIdValue))) {
                     leaf.setValueManually(newIdentifierValue);
                 }
             }
         }
 
-        testRunner.run(secondPart);
+        TestRunner.getInstance().run(secondPart);
 
         return toReplayTestSequence;
     }
@@ -615,8 +666,8 @@ public class MassAssignmentFuzzer extends Fuzzer {
 
         for (Parameter element : array.getElements()) {
             for (LeafParameter leaf : getLeaves(element)) {
-                if (leaf.getName().equals(identifierName)) {
-                    identifiers.add(leaf.getConcreteValue().toString());
+                if (leaf.getName().equals(identifierName) && leaf.getConcreteValue() != null) {
+                    identifiers.add(ObjectHelper.toStringWithoutDecimals(leaf.getConcreteValue()));
                 }
             }
         }
@@ -627,7 +678,8 @@ public class MassAssignmentFuzzer extends Fuzzer {
     private Parameter getElementWithIdentifierEqualTo(ArrayParameter array, ParameterName identifierName, String identifierValue) {
         for (Parameter element : array.getElements()) {
             for (LeafParameter leaf : getLeaves(element)) {
-                if (leaf.getName().equals(identifierName) && leaf.getValue().toString().equals(identifierValue)) {
+                if (leaf.getName().equals(identifierName) && leaf.getConcreteValue() != null &&
+                        ObjectHelper.toStringWithoutDecimals(leaf.getConcreteValue()).equals(identifierValue)) {
                     return element;
                 }
             }
@@ -708,11 +760,12 @@ public class MassAssignmentFuzzer extends Fuzzer {
             if (diff.size() == 1) {
                 for (String value : diff) {
                     if (isNumeric(value)) {
-                        double numVal = Double.parseDouble(value);
-                        if (numVal % 1 == 0) {
+                        try {
                             return Integer.parseInt(value);
-                        } else {
-                            return numVal;
+                        } catch (NumberFormatException e) {
+
+                            // Keep the digits of the identifiers too big for an integer
+                            return Double.parseDouble(value) % 1 == 0 ? value : (Object) Double.parseDouble(value);
                         }
                     }
                     return value;

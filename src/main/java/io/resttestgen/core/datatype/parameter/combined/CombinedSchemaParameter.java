@@ -1,9 +1,15 @@
 package io.resttestgen.core.datatype.parameter.combined;
 
+import io.resttestgen.core.Environment;
 import io.resttestgen.core.datatype.parameter.*;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterStyle;
+import io.resttestgen.core.datatype.parameter.attributes.ParameterType;
 import io.resttestgen.core.datatype.parameter.exceptions.ParameterCreationException;
+import io.resttestgen.core.datatype.parameter.leaves.LeafParameter;
 import io.resttestgen.core.datatype.parameter.leaves.NullParameter;
+import io.resttestgen.core.datatype.parameter.leaves.NumberParameter;
+import io.resttestgen.core.datatype.parameter.structured.ArrayParameter;
+import io.resttestgen.core.datatype.parameter.structured.ObjectParameter;
 import io.resttestgen.core.datatype.parameter.visitor.Visitor;
 import io.resttestgen.core.openapi.EditReadOnlyOperationException;
 import io.resttestgen.core.openapi.OpenApiParser;
@@ -29,6 +35,7 @@ public abstract class CombinedSchemaParameter extends Parameter {
         this.properties = new LinkedList<>();
 
         setupFields(parameterMap);
+        readExamples(parameterMap).forEach(this::addExample);
     }
 
     protected CombinedSchemaParameter(Parameter other) {
@@ -48,6 +55,70 @@ public abstract class CombinedSchemaParameter extends Parameter {
         }
         this.properties = new LinkedList<>();
         other.properties.forEach(p -> this.properties.add(p.deepClone()));
+    }
+
+    /**
+     * Passes the example to the schemas it is compatible with or, if none, to those it can be cast to.
+     */
+    @Override
+    protected boolean storeExample(Object example) {
+
+        // The schemas do not exist yet when called by the constructor of the superclass
+        if (parametersSchemas == null || example == null) {
+            return false;
+        }
+
+        List<Parameter> schemas = getSchemasForExample(example);
+        schemas.forEach(schema -> schema.addExample(example));
+        return !schemas.isEmpty();
+    }
+
+    protected List<Parameter> getSchemasForExample(Object example) {
+        List<Parameter> schemas = parametersSchemas.stream()
+                .filter(schema -> isCompatible(schema, example)).collect(Collectors.toList());
+        return !schemas.isEmpty() ? schemas : parametersSchemas.stream()
+                .filter(schema -> schema instanceof LeafParameter).collect(Collectors.toList());
+    }
+
+    /**
+     * Checks the type, without casting it, the constraints of simple values, and the names of the fields of objects.
+     */
+    private static boolean isCompatible(Parameter schema, Object example) {
+        if (schema instanceof AllOfParameter) {
+            return isCompatible(((AllOfParameter) schema).getParametersSchemas(), example);
+        } else if (schema instanceof CombinedSchemaParameter) {
+            return ((CombinedSchemaParameter) schema).getParametersSchemas().stream().anyMatch(s -> isCompatible(s, example));
+        } else if (schema instanceof ObjectParameter) {
+            return isCompatible(List.of(schema), example);
+        } else if (schema instanceof ArrayParameter) {
+            Parameter items = ((ArrayParameter) schema).getReferenceElement();
+            return example instanceof List && (items == null ||
+                    ((List<?>) example).stream().allMatch(item -> isCompatible(items, item)));
+        } else if (schema instanceof NumberParameter) {
+            return example instanceof Number && ((NumberParameter) schema).isValueCompliant(example) &&
+                    (schema.getType() != ParameterType.INTEGER || ((Number) example).doubleValue() % 1 == 0);
+        }
+        return schema.isObjectTypeCompliant(example) && ((LeafParameter) schema).isValueCompliant(example);
+    }
+
+    /**
+     * Checks the example against all the given schemas: together, they must have all the fields of the example.
+     */
+    private static boolean isCompatible(List<Parameter> schemas, Object example) {
+        if (!(example instanceof Map)) {
+            return schemas.stream().allMatch(schema -> !(schema instanceof ObjectParameter) && isCompatible(schema, example));
+        }
+        Set<String> fields = new HashSet<>();
+        schemas.forEach(schema -> addFields(schema, fields));
+        return fields.containsAll(((Map<?, ?>) example).keySet());
+    }
+
+    private static void addFields(Parameter schema, Set<String> fields) {
+        if (schema instanceof ObjectParameter) {
+            ((ObjectParameter) schema).getProperties().forEach(property -> fields.add(property.getName().toString()));
+        } else if (schema instanceof CombinedSchemaParameter) {
+            ((CombinedSchemaParameter) schema).getParametersSchemas().forEach(s -> addFields(s, fields));
+        }
     }
 
     @Override
@@ -82,12 +153,20 @@ public abstract class CombinedSchemaParameter extends Parameter {
 
     private void setupFields(Map<String, Object> parameterMap) {
         @SuppressWarnings("unchecked")
-        List<Map<String, Object>> schemas = OpenApiParser.safeGet(parameterMap, getKeyFiledName(), ArrayList.class);
+        Map<String, Object> sourceMap = parameterMap.get("schema") instanceof Map ?
+                (Map<String, Object>) parameterMap.get("schema") : parameterMap;
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> schemas = OpenApiParser.safeGet(sourceMap, getKeyFiledName(), ArrayList.class);
         schemas.forEach(p -> {
+            // The description of path, query and header parameters is outside the schema
+            if (sourceMap != parameterMap && parameterMap.containsKey("description")) {
+                p.putIfAbsent("description", parameterMap.get("description"));
+            }
             // Propagate location value to defined schemas
             p.put("in", getLocation().toString());
             try {
-                Parameter parameter = ParameterFactory.getParameter(p, "");
+                // Schemas have the name of the parameter they define
+                Parameter parameter = ParameterFactory.getParameter(p, getName().toString());
                 addToParameterSchema(parameter);
             } catch (ParameterCreationException e) {
                 logger.warn("Discarding schema in '{}' field of '{}'.", getKeyFiledName(), getName());
@@ -188,10 +267,12 @@ public abstract class CombinedSchemaParameter extends Parameter {
         return false;
     }
 
+    /**
+     * The merge with another parameter is an allOf of the two, to be resolved when the request is generated.
+     */
     @Override
     public CombinedSchemaParameter merge(Parameter other) {
-        // TODO: implement
-        return null;
+        return new AllOfParameter(this, other);
     }
 
     public abstract Parameter merge();
@@ -227,7 +308,7 @@ public abstract class CombinedSchemaParameter extends Parameter {
         }
 
         List<Integer> indexes = new LinkedList<>();
-        Random random = new Random();
+        Random random = Environment.getInstance().getRandom();
 
         while (numberOfSchemas-- > 0) {
             int index = random.nextInt(schemaIndexes.size());
@@ -240,7 +321,9 @@ public abstract class CombinedSchemaParameter extends Parameter {
 
     @Override
     public Collection<Parameter> getAllParameters() {
-        return new HashSet<>();
+        Set<Parameter> parameters = new HashSet<>();
+        parametersSchemas.forEach(schema -> parameters.addAll(schema.getAllParameters()));
+        return parameters;
     }
 
     @Override

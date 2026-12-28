@@ -2,8 +2,11 @@ package io.resttestgen.core.testing;
 
 import io.resttestgen.boot.Configuration;
 import io.resttestgen.core.Environment;
+import io.resttestgen.core.helper.ResultArchive;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /**
  * This abstract class is used to write a test interaction or a test sequence to file. Different implementations provide
@@ -29,6 +32,19 @@ public abstract class Writer {
     public String getOutputPath() {
         return configuration.getOutputPath() + configuration.getTestingSessionName() + "/" + getOutputFormatName() +
                 "/" + toKebabCase(testSequence.getGenerator()) + "/";
+    }
+
+    /**
+     * Writes a file in the output directory, or in the archive of this output format if the results are compressed.
+     */
+    protected void writeFile(String fileName, String content) throws IOException {
+        if (configuration.isCompressResults()) {
+            Path archive = Path.of(configuration.getOutputPath(), configuration.getTestingSessionName(), getOutputFormatName());
+            ResultArchive.add(archive, getOutputFormatName() + "/" + toKebabCase(testSequence.getGenerator()) + "/" + fileName, content);
+        } else {
+            Files.createDirectories(Path.of(getOutputPath()));
+            Files.writeString(Path.of(getOutputPath(), fileName), content);
+        }
     }
 
     /**

@@ -11,7 +11,6 @@ import io.resttestgen.core.datatype.parameter.structured.ObjectParameter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.io.File;
@@ -873,55 +872,40 @@ public class TestParameters {
         assertEquals(nullApiKey, new NullParameter(new StringParameter(nullApiKey)));
     }
 
-    @Disabled("Enable after parser is implemented")
     @Test
-    public void testParameterSchemaName() throws InvalidOpenApiException {
-        /*logger.info("Test schema name field in parameters");
+    public void testParameterSchemaName() throws InvalidOpenApiException, IOException {
+        logger.info("Test schema name field in parameters");
 
-        File specification = new File("build/resources/test/specifications/small_petstore.json");
-        OpenApiParser openAPIParser = new OpenApiParser(Paths.get(specification.getAbsolutePath()));
-        OpenApi openapi = OpenApiParser.parse();
-
-        Operation operation = openapi.getOperations().stream()
+        ApiUnderTest api = ApiUnderTest.loadTestApiFromFile("recursive-ref");
+        api.setSpecificationFileName("../../../../src/test/resources/specifications/small_petstore.json");
+        Operation operation = OpenApiParser.parse(api).getOperations().stream()
                 .filter(o -> o.getEndpoint().equals("/pet") && o.getMethod().equals(HttpMethod.POST))
                 .findFirst().get();
 
         ObjectParameter body = (ObjectParameter) operation.getRequestBody();
-        assertEquals(body.getSchemaName(), "Pet");
+        assertEquals("Pet", body.getSchemaName());
 
         Parameter category = getParameterByName("category", body.getProperties());
-        assertEquals(category.getSchemaName(), "Category");
+        assertEquals("Category", category.getSchemaName());
 
         ArrayParameter tags = (ArrayParameter) getParameterByName("tags", body.getProperties());
-        Parameter tag = tags.getReferenceElement();
-        assertEquals(tag.getSchemaName(), "Tag");
+        assertEquals("Tag", tags.getReferenceElement().getSchemaName());
 
-        specification = new File("build/resources/test/specifications/itemsRef.json");
-        openAPIParser = new OpenApiParser(Paths.get(specification.getAbsolutePath()));
-        openapi = openAPIParser.parse();
-
-        operation = openapi.getOperations().stream().findAny().get();
-        Parameter headerParameter = operation.getHeaderParameters().stream().findAny().get();
-        assertEquals("CustomString", headerParameter.getSchemaName());
-
-        Parameter pathParameter = operation.getPathParameters().stream().findAny().get();
-        assertEquals("CustomString", pathParameter.getSchemaName());
-
-        Parameter queryParameter = operation.getPathParameters().stream().findAny().get();
-        assertEquals("CustomString", queryParameter.getSchemaName());*/
+        api.setSpecificationFileName("../../../../src/test/resources/specifications/itemsRef.json");
+        operation = OpenApiParser.parse(api).getOperations().stream().findAny().get();
+        for (Set<Parameter> parameters : List.of(operation.getHeaderParameters(), operation.getPathParameters(), operation.getQueryParameters())) {
+            assertEquals("CustomString", parameters.stream().findAny().get().getSchemaName());
+        }
     }
 
 
     @Test
-    /**
-     * TODO: FIX THE FOLLOWING TEST CASE
-     */
     public void testTypeCompliant() throws IOException, InvalidOpenApiException {
-        /*logger.info("Test Parameters functions 'isObjectTypeCompliant' and 'castToParameterValueType'");
+        logger.info("Test Parameters functions 'isObjectTypeCompliant' and 'castToParameterValueType'");
 
         Object defaultValue;
         Set<Object> enumValues, exampleValues;
-        Operation o = TestingOperationGenerator.getTestingOperation();
+        Operation o = OpenApiParser.parse(ApiUnderTest.loadTestApiFromFile("style-explode")).getOperations().iterator().next();
         o = o.deepClone();
 
         Map<String, Object> map = getJSONMap("build/resources/test/parameters/integer_not_valid.json");
@@ -933,11 +917,9 @@ public class TestParameters {
         defaultValue = intParameter.getDefaultValue();
         enumValues = intParameter.getEnumValues();
         exampleValues = intParameter.getExamples();
-        assertEquals(defaultValue, 1.0);
-        assertTrue(exampleValues.contains(5.0));
-        assertTrue(enumValues.contains(1.0));
-        assertTrue(enumValues.contains(2.0));
-        assertTrue(enumValues.contains(3.0));
+        assertEquals("1", defaultValue.toString());
+        assertEquals(Set.of("5"), exampleValues.stream().map(Object::toString).collect(Collectors.toSet()));
+        assertEquals(Set.of("1", "2", "3"), enumValues.stream().map(v -> v.toString().replace(".0", "")).collect(Collectors.toSet()));
         assertEquals(3, enumValues.size());
 
         map = getJSONMap("build/resources/test/parameters/string_not_valid.json");
@@ -950,7 +932,7 @@ public class TestParameters {
         exampleValues = stringParameter.getExamples();
         assertEquals(defaultValue, "a");
         assertTrue(exampleValues.contains("true"));
-        assertTrue(enumValues.contains("1.0"));
+        assertTrue(enumValues.contains("1"));
         assertTrue(enumValues.contains("2.5"));
         assertTrue(enumValues.contains("a"));
         assertEquals(3, enumValues.size());
@@ -996,7 +978,7 @@ public class TestParameters {
         assertNull(defaultValue);
         assertTrue(exampleValues.contains(new LinkedList<>(Arrays.asList(1.0, 2.0))));
         assertEquals(1, exampleValues.size());
-        assertTrue(enumValues.isEmpty());*/
+        assertTrue(enumValues.isEmpty());
     }
 
     @Test
@@ -1040,12 +1022,12 @@ public class TestParameters {
         // Use defined explode, so it should be exactly like previous
         assertEquals("first=test,second=12", anObject.getValueAsFormattedString(ParameterStyle.SIMPLE));
         assertEquals("first,test,second,12", anObject.getValueAsFormattedString(ParameterStyle.SIMPLE, false));
-        assertEquals("first%20test%20second%2012", anObject.getValueAsFormattedString(ParameterStyle.SPACE_DELIMITED, true));
+        assertEquals("anObject=first%20test%20second%2012", anObject.getValueAsFormattedString(ParameterStyle.SPACE_DELIMITED, true));
         // Explode has no effect
-        assertEquals("first%20test%20second%2012", anObject.getValueAsFormattedString(ParameterStyle.SPACE_DELIMITED, false));
-        assertEquals("first|test|second|12", anObject.getValueAsFormattedString(ParameterStyle.PIPE_DELIMITED, true));
+        assertEquals("anObject=first%20test%20second%2012", anObject.getValueAsFormattedString(ParameterStyle.SPACE_DELIMITED, false));
+        assertEquals("anObject=first|test|second|12", anObject.getValueAsFormattedString(ParameterStyle.PIPE_DELIMITED, true));
         // Explode has no effect
-        assertEquals("first|test|second|12", anObject.getValueAsFormattedString(ParameterStyle.PIPE_DELIMITED, false));
+        assertEquals("anObject=first|test|second|12", anObject.getValueAsFormattedString(ParameterStyle.PIPE_DELIMITED, false));
         assertEquals("anObject[first]=test&anObject[second]=12", anObject.getValueAsFormattedString(ParameterStyle.DEEP_OBJECT, true));
         // Explode has no effect
         assertEquals("anObject[first]=test&anObject[second]=12", anObject.getValueAsFormattedString(ParameterStyle.DEEP_OBJECT, false));
@@ -1059,7 +1041,7 @@ public class TestParameters {
             sp.setValueManually("val" + i);
             anArray.addElement(sp);
         }
-        assertEquals("val0|val1|val2", anArray.getValueAsFormattedString());
+        assertEquals("anArray=val0|val1|val2", anArray.getValueAsFormattedString());
         assertEquals(";anArray=val0;anArray=val1;anArray=val2", anArray.getValueAsFormattedString(ParameterStyle.MATRIX, true));
         assertEquals(";anArray=val0,val1,val2", anArray.getValueAsFormattedString(ParameterStyle.MATRIX, false));
         assertEquals(".val0.val1.val2", anArray.getValueAsFormattedString(ParameterStyle.LABEL, true));
@@ -1068,7 +1050,7 @@ public class TestParameters {
         assertEquals("anArray=val0,val1,val2", anArray.getValueAsFormattedString(ParameterStyle.FORM, false));
         assertEquals("val0,val1,val2", anArray.getValueAsFormattedString(ParameterStyle.SIMPLE, true));
         assertEquals("val0,val1,val2", anArray.getValueAsFormattedString(ParameterStyle.SIMPLE, false));
-        assertEquals("val0%20val1%20val2", anArray.getValueAsFormattedString(ParameterStyle.SPACE_DELIMITED, false));
+        assertEquals("anArray=val0%20val1%20val2", anArray.getValueAsFormattedString(ParameterStyle.SPACE_DELIMITED, false));
 
     }
 }

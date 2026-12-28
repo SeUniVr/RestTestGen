@@ -5,6 +5,8 @@ import io.resttestgen.core.datatype.ParameterName;
 import io.resttestgen.core.datatype.parameter.Parameter;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterType;
 import io.resttestgen.core.datatype.parameter.visitor.Visitor;
+import io.resttestgen.core.openapi.EditReadOnlyOperationException;
+import io.resttestgen.core.testing.parametervalueprovider.ParameterValueProvider;
 
 import java.util.Objects;
 
@@ -60,6 +62,16 @@ public class NullParameter extends LeafParameter {
     @Override
     public String getJsonString() {
         return getJsonHeading() + "null";
+    }
+
+    @Override
+    public void setValueWithProvider(ParameterValueProvider provider) {
+        if (getOperation() != null && getOperation().isReadOnly()) {
+            throw new EditReadOnlyOperationException(getOperation());
+        }
+
+        // Null is the only possible value
+        this.value = "null";
     }
 
     @Override

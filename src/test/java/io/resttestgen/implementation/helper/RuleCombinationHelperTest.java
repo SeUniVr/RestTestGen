@@ -50,7 +50,6 @@ public class RuleCombinationHelperTest {
         int count = 0;
         while (true) {
             List<Rule> staticallyValidatedRules = rulesCombinationHelper.getNextStaticallyValidCombination();
-            System.out.println(staticallyValidatedRules);
 
             count++;
 
@@ -125,12 +124,19 @@ public class RuleCombinationHelperTest {
             }
         }
 
-        Collections.shuffle(combinations);
+        // Combinations are valid, without duplicates, and sorted by number of rules
+        Assertions.assertEquals(combinations.size(), new HashSet<>(combinations).size());
+        for (int i = 0; i < combinations.size(); i++) {
+            List<Rule> combination = combinations.get(i);
+            Assertions.assertTrue(i == 0 || combination.size() <= combinations.get(i - 1).size());
+            Assertions.assertTrue(rules.containsAll(combination));
 
-        combinations = combinations.stream().sorted(Comparator.comparing(List::size, Collections.reverseOrder())).collect(Collectors.toList());
-
-        for (List<Rule> combination : combinations) {
-            System.out.println(combination);
+            // A removed parameter can not be required, nor used by rules on sets of parameters
+            if (combination.stream().anyMatch(r -> r.getRuleType() == RuleType.REMOVE)) {
+                Assertions.assertTrue(combination.stream().noneMatch(r -> (r.getRuleType() == RuleType.REQUIRED ||
+                        r.isSetIpdRule()) && r.getParameterNames().contains(new ParameterName("b"))), combination.toString());
+            }
         }
+        Assertions.assertTrue(combinations.get(combinations.size() - 1).isEmpty());
     }
 }

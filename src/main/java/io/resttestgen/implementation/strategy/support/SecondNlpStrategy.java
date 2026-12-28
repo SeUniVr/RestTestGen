@@ -28,7 +28,6 @@ import java.util.stream.Collectors;
 @SuppressWarnings("unused")
 public class SecondNlpStrategy extends Strategy {
 
-    private static final TestRunner testRunner = TestRunner.getInstance();
     private static final NlpInteractionProcessor NLP_INTERACTION_PROCESSOR = new NlpInteractionProcessor();
     private static final Gson gson = new Gson();
 
@@ -57,7 +56,7 @@ public class SecondNlpStrategy extends Strategy {
         RuleExtractorProxy.printStatistics();
 
         // NLP response processor will identify text in error responses and send it to NLPRestTest
-        testRunner.addInteractionProcessor(NLP_INTERACTION_PROCESSOR);
+        TestRunner.getInstance().addInteractionProcessor(NLP_INTERACTION_PROCESSOR);
 
         OperationsSorter sorter = new GraphBasedOperationsSorter();
 
@@ -248,7 +247,7 @@ public class SecondNlpStrategy extends Strategy {
                         fineValidationOperations.forEach(o -> fineValidationSequence.append(new TestInteraction(o)));
                         fineValidationSequence.append(successfulSequence);
 
-                        testRunner.run(fineValidationSequence);
+                        TestRunner.getInstance().run(fineValidationSequence);
 
                         // If fine validation sequences could be executed
                         if (fineValidationSequence.isExecuted()) {
@@ -311,7 +310,7 @@ public class SecondNlpStrategy extends Strategy {
             NominalFuzzer nominalFuzzer = new NominalFuzzer(operation);
             nominalFuzzer.setStrict(true);
             TestSequence validationSequence = nominalFuzzer.generateTestSequences(1).get(0);
-            testRunner.run(validationSequence);
+            TestRunner.getInstance().run(validationSequence);
             if (validationSequence.isExecuted() && validationSequence.get(0).getResponseStatusCode().isSuccessful()) {
                 return validationSequence;
             }
@@ -322,7 +321,7 @@ public class SecondNlpStrategy extends Strategy {
     private boolean runFineValidation(Operation operation) {
         TestSequence testSequence = new TestSequence();
         testSequence.add(new TestInteraction(operation));
-        testRunner.run(testSequence);
+        TestRunner.getInstance().run(testSequence);
         return testSequence.isExecuted() && testSequence.get(0).getResponseStatusCode().isSuccessful();
     }
 

@@ -38,6 +38,9 @@ public class MassAssignmentSecurityTestingStrategy extends Strategy {
 
         // Iterate on batches of CRUD operations
         for (CrudGroup crudGroup : crudManager.getInferredGroups()) {
+            if (isTimeOver()) {
+                break;
+            }
 
             MassAssignmentFuzzer massAssignmentFuzzer = new MassAssignmentFuzzer(crudGroup);
             massAssignmentFuzzer.setUseInferredCRUDInformation(true);

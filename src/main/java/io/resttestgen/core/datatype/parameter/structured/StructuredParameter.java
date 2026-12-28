@@ -76,8 +76,8 @@ public abstract class StructuredParameter extends Parameter {
             }
 
             // If this is an element of the array, return its index
-            else if (((ArrayParameter) getParent()).getElements().contains(this)) {
-                return getParent().getJsonPath() + "[" + ((ArrayParameter) getParent()).getElements().indexOf(this) + "]";
+            else if (((ArrayParameter) getParent()).indexOf(this) != -1) {
+                return getParent().getJsonPath() + "[" + ((ArrayParameter) getParent()).indexOf(this) + "]";
             }
 
             // If this is not contained in the array, return null

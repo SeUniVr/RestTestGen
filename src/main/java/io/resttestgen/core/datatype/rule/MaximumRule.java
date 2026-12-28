@@ -111,7 +111,7 @@ public class MaximumRule extends Rule {
     @Override
     protected Set<Rule> performFineValidationRoutine(TestSequence sequence, Set<Rule> removedRules) {
         TestSequence clonedSequence = sequence.deepClone().reset();
-        Operation operation = sequence.getFirst().getFuzzedOperation();
+        Operation operation = clonedSequence.getFirst().getFuzzedOperation();
         List<Parameter> parameters = getParametersInOperation(operation);
         if (parameters.isEmpty()) {
             return Set.of();
@@ -120,7 +120,7 @@ public class MaximumRule extends Rule {
         Parameter parameter = parameters.get(0);
         if (parameter instanceof NumberParameter) {
             NumberParameter asNumber = (NumberParameter) parameter;
-            asNumber.setValueManually(maximum + 1);
+            setNumber(asNumber, maximum + 1);
             if (playSequence(clonedSequence).isPass()) {
                 Number inferredMaximum = DomainExplorer.getMaximumFromDomainExploration(asNumber, maximum, clonedSequence);
                 if (inferredMaximum == null) {
@@ -129,7 +129,7 @@ public class MaximumRule extends Rule {
                 return Set.of(new MaximumRule(parameter.getName(), inferredMaximum.doubleValue()));
             }
 
-            asNumber.setValueManually(maximum);
+            setNumber(asNumber, maximum);
             if (playSequence(clonedSequence).isPass()) {
                 return Set.of(this);
             }
@@ -137,26 +137,24 @@ public class MaximumRule extends Rule {
             StringParameter asString = (StringParameter) parameter;
             ExtendedRandom random = Environment.getInstance().getRandom();
 
-            asString.setValueManually(random.nextString((int) maximum + 1));
+            asString.setValueManually(random.nextString((int) maximum + 1, (int) maximum + 1));
             if (playSequence(clonedSequence).isPass()) {
                 return Set.of();
             }
 
-            asString.setValueManually(random.nextString((int) maximum));
+            asString.setValueManually(random.nextString((int) maximum, (int) maximum));
             if (playSequence(clonedSequence).isPass()) {
                 return Set.of(this);
             }
         } else if (parameter instanceof ArrayParameter) {
             ArrayParameter asArray = (ArrayParameter) parameter;
-            asArray.clearElements();
-            asArray.addReferenceElements((int) maximum + 1);
+            setElements(asArray, (int) maximum + 1);
 
             if (playSequence(clonedSequence).isPass()) {
                 return Set.of();
             }
 
-            asArray.clearElements();
-            asArray.addReferenceElements((int) maximum);
+            setElements(asArray, (int) maximum);
             if (playSequence(clonedSequence).isPass()) {
                 return Set.of(this);
             }

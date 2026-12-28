@@ -16,17 +16,17 @@ public class DefaultParameterValueProvider extends CountableParameterValueProvid
 
     @Override
     protected Collection<Object> collectValuesFor(LeafParameter leafParameter) {
-        Set<Object> values;
+        Collection<Object> values;
         switch (getValueSourceClass()) {
             case SAME_NAME:
-                values = Set.of(filterDuplicateValues(collectParametersWithSameName(leafParameter.getName()).stream()
+                values = filterDuplicateValues(collectParametersWithSameName(leafParameter.getName()).stream()
                         .map(Parameter::getDefaultValue)
-                        .collect(Collectors.toSet())));
+                        .collect(Collectors.toSet()));
                 break;
             case SAME_NORMALIZED_NAME:
-                values = Set.of(filterDuplicateValues(collectParametersWithSameNormalizedName(leafParameter.getNormalizedName()).stream()
+                values = filterDuplicateValues(collectParametersWithSameNormalizedName(leafParameter.getNormalizedName()).stream()
                         .map(Parameter::getDefaultValue)
-                        .collect(Collectors.toSet())));
+                        .collect(Collectors.toSet()));
                 break;
             default:
                 values = leafParameter.getDefaultValue() == null ? Set.of() : Set.of(leafParameter.getDefaultValue());

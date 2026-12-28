@@ -2,9 +2,11 @@ package io.resttestgen.boot;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.error.YAMLException;
 
 import java.io.*;
 import java.nio.file.Files;
@@ -21,7 +23,7 @@ public class ApiUnderTest {
     private String name;
     private String specificationFileName = "openapi.json";
     private String host;
-    private Map<String, String> authenticationCommands;
+    private Map<String, String> authenticationCommands = new LinkedHashMap<>();
     private String resetCommand;
     private boolean resetBeforeTesting;
 
@@ -68,7 +70,7 @@ public class ApiUnderTest {
      */
     private static void checkWildcard(String wildcard) {
         if (!wildcard.matches("^[-a-zA-Z0-9_]*$")) {
-            throw new IllegalArgumentException("Wildcard can only contain: letters (uppercase and lowercase), numbers, dashed, and underscores.");
+            throw new InvalidConfigurationException("The name of the API '" + wildcard + "' can only contain letters, numbers, dashes, and underscores.");
         }
     }
 
@@ -92,12 +94,16 @@ public class ApiUnderTest {
         File jsonApiConfig = new File(getPath() + "api-config.json");
 
         // Read configuration from file
-        if (ymlApiConfig.exists()) {
-            apiConfigMap = yaml.load(Files.newInputStream(ymlApiConfig.toPath()));
-        } else if (yamlApiConfig.exists()) {
-            apiConfigMap = yaml.load(Files.newInputStream(yamlApiConfig.toPath()));
-        } else if (jsonApiConfig.exists()) {
-            apiConfigMap = gson.fromJson(Files.newBufferedReader(jsonApiConfig.toPath()), LinkedHashMap.class);
+        try {
+            if (ymlApiConfig.exists()) {
+                apiConfigMap = yaml.load(Files.newInputStream(ymlApiConfig.toPath()));
+            } else if (yamlApiConfig.exists()) {
+                apiConfigMap = yaml.load(Files.newInputStream(yamlApiConfig.toPath()));
+            } else if (jsonApiConfig.exists()) {
+                apiConfigMap = gson.fromJson(Files.newBufferedReader(jsonApiConfig.toPath()), LinkedHashMap.class);
+            }
+        } catch (YAMLException | JsonParseException | ClassCastException e) {
+            throw new InvalidConfigurationException("Could not read the configuration file of API '" + wildcard + "': " + e.getMessage());
         }
 
         if (apiConfigMap == null) {
@@ -157,8 +163,8 @@ public class ApiUnderTest {
         } else if (ymlSpec.exists()) {
             finalSpec = ymlSpec;
         } else {
-            throw new FileNotFoundException("Could not locate OpenAPI specification for this API. Make sure you " +
-                    "placed the specification in the specifications/ folder with the proper file name.");
+            throw new FileNotFoundException("OpenAPI specification of API '" + wildcard + "' not found. It should be: " +
+                    jsonSpec.toPath().toAbsolutePath().normalize() + " (or .yaml, .yml). A different file name can be set in api-config.yml.");
         }
 
         // Convert YAML specification to JSON specification
@@ -198,6 +204,7 @@ public class ApiUnderTest {
 
     public void setSpecificationFileName(String specificationFileName) {
         this.specificationFileName = specificationFileName;
+        computeSpecificationFileNames();
     }
 
     public String getHost() {
@@ -350,7 +357,7 @@ public class ApiUnderTest {
             return apiUnderTest;
 
         } else {
-            throw new FileNotFoundException("Could not locate API directory: " + dir.getAbsolutePath());
+            throw new FileNotFoundException("API '" + wildcard + "' not found. Its directory should be: " + dir.toPath().toAbsolutePath().normalize());
         }
     }
 
@@ -369,6 +376,7 @@ public class ApiUnderTest {
             apiUnderTest.setName(wildcard);
             apiUnderTest.setLoadedFromFile(true);
             apiUnderTest.setTestApi(true);
+            apiUnderTest.setDir(dir);
 
             // Load configuration file
             apiUnderTest.loadConfigurationFromFile();

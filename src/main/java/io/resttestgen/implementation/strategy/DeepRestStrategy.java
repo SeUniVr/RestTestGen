@@ -1,7 +1,12 @@
 package io.resttestgen.implementation.strategy;
 
+import com.google.gson.JsonObject;
 import io.resttestgen.core.Environment;
 import io.resttestgen.core.datatype.HttpStatusCode;
+import io.resttestgen.core.datatype.parameter.ParameterUtils;
+import io.resttestgen.core.datatype.parameter.leaves.LeafParameter;
+import io.resttestgen.core.datatype.parameter.structured.ObjectParameter;
+import io.resttestgen.core.datatype.parameter.structured.StructuredParameter;
 import io.resttestgen.core.helper.DeepReinforcementLearningProxy;
 import io.resttestgen.core.openapi.Operation;
 import io.resttestgen.core.testing.*;
@@ -23,7 +28,9 @@ import org.apache.logging.log4j.Logger;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 @SuppressWarnings("unused")
 public class DeepRestStrategy extends Strategy {
@@ -46,14 +53,14 @@ public class DeepRestStrategy extends Strategy {
         // Request test budget (max of requests sendable by the tool), now set to 50 * (no. of API operations)^2
         final long REQUEST_BUDGET = 50L * Environment.getInstance().getOpenAPI().getOperations().size() * Environment.getInstance().getOpenAPI().getOperations().size();
 
-        DeepReinforcementLearningProxy.initializeDeepReinforcementLearning(config.getNamedPipesPath(),
-                Environment.getInstance().getOpenAPI().getOperations().size());
-
-        OperationsSorter sorter = new DeepReinforcementLearningOperationsSorter();
-
-        // If DRL is disabled, use random sorter
+        // If DRL is disabled, use random sorter, and never contact the Python component
+        OperationsSorter sorter;
         if (config.isDisableDrl()) {
             sorter = new RandomOperationsSorter();
+        } else {
+            DeepReinforcementLearningProxy.initializeDeepReinforcementLearning(config.getNamedPipesPath(),
+                    Environment.getInstance().getOpenAPI().getOperations().size());
+            sorter = new DeepReinforcementLearningOperationsSorter();
         }
 
         while (!sorter.isEmpty()) {
@@ -77,7 +84,9 @@ public class DeepRestStrategy extends Strategy {
                 // Fallback
                 statusCode = new HttpStatusCode(400);
             }
-            DeepReinforcementLearningProxy.sendResult(statusCode);
+            if (!config.isDisableDrl()) {
+                DeepReinforcementLearningProxy.sendResult(statusCode);
+            }
             testSequencesToReport.add(nominalSequence);
             writeTestSequenceReport(nominalSequence);
 
@@ -95,15 +104,27 @@ public class DeepRestStrategy extends Strategy {
 
                     testSequencesToReport.addAll(intensificatedSequences);
                     intensificatedSequences.forEach(this::writeTestSequenceReport);
+                    intensificatedSequences.forEach(DeepRestStrategy::freeResponses);
 
                     logger.info("Intensification completed. Continuing with testing.");
                 }
             }
 
+            freeResponses(nominalSequence);
             sorter.removeFirst();
+
+            // Each operation is provided once: continue with a new order until the budget is over
+            if (config.isDisableDrl() && sorter.isEmpty()) {
+                sorter = new RandomOperationsSorter();
+            }
 
             if (nominalSequence.getId() > REQUEST_BUDGET) {
                 logger.info("Test budget of {} requests is over. Exiting.", REQUEST_BUDGET);
+                break;
+            }
+
+            // Here the Python component already received the result of the last request
+            if (isTimeOver()) {
                 break;
             }
         }
@@ -112,6 +133,32 @@ public class DeepRestStrategy extends Strategy {
 
         htmlReportWriter.populateCoverageCollection(TestRunner.getInstance().getCoverage());
         injectTestSequenceData(htmlReportWriter, testSequencesToReport);
+    }
+
+    /**
+     * Frees the parsed responses of a sequence, that would fill the memory: sequences are kept until the final report, that
+     * only needs the text of the responses. Values in the dictionary are kept, with their path in the response.
+     */
+    static void freeResponses(TestSequence sequence) {
+        for (TestInteraction interaction : sequence.getTestInteractions()) {
+            Operation operation = interaction.getFuzzedOperation();
+            operation.getOutputParameters().clear();
+
+            StructuredParameter responseBody = operation.getResponseBody();
+            if (responseBody == null || responseBody.isEmpty()) {
+                continue;
+            }
+
+            // Paths contain the position in arrays: get all of them before detaching the leaves
+            Map<LeafParameter, String> jsonPaths = new IdentityHashMap<>();
+            ParameterUtils.getLeaves(responseBody).forEach(leaf -> jsonPaths.put(leaf, leaf.getJsonPath()));
+            jsonPaths.forEach(LeafParameter::detach);
+
+            // REST Assured tests of the next sequences can only read values from responses that are not empty
+            JsonObject placeholder = new JsonObject();
+            placeholder.addProperty("freed", true);
+            operation.setResponseBody(new ObjectParameter(placeholder, null));
+        }
     }
 
     private void writeTestSequenceReport(TestSequence testSequence) {

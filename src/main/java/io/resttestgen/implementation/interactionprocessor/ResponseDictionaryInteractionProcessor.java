@@ -15,7 +15,7 @@ import static io.resttestgen.core.datatype.parameter.ParameterUtils.getLeaves;
 
 public class ResponseDictionaryInteractionProcessor extends InteractionProcessor {
 
-    private static final Dictionary globalResponseDictionary = Environment.getInstance().getGlobalResponseDictionary();
+    private final Dictionary globalResponseDictionary = Environment.getInstance().getGlobalResponseDictionary();
     private Optional<Dictionary> localResponseDictionary = Optional.empty();
 
     /**

@@ -53,7 +53,8 @@ public class AddParameterOperationMutator extends OperationMutator {
     }
 
     private List<LeafParameter> findAddableParameters(Operation operation) {
-        return operation.getLeaves().stream().filter(l -> !l.hasValue()).collect(Collectors.toList());
+        return operation.getLeaves().stream().filter(l -> !l.hasValue() && !l.isExcludedFromRequests())
+                .collect(Collectors.toList());
     }
 
     @Override

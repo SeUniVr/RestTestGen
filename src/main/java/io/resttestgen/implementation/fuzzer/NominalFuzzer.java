@@ -12,7 +12,9 @@ import io.resttestgen.core.testing.TestSequence;
 import io.resttestgen.core.testing.parametervalueprovider.ParameterValueProvider;
 import io.resttestgen.core.testing.parametervalueprovider.ParameterValueProviderCachedFactory;
 import io.resttestgen.core.testing.parametervalueprovider.ValueNotAvailableException;
+import io.resttestgen.implementation.helper.CombinedSchemasResolver;
 import io.resttestgen.implementation.helper.InterParameterDependenciesHelper;
+import io.resttestgen.implementation.helper.StructuredParametersHelper;
 import io.resttestgen.implementation.parametervalueprovider.ParameterValueProviderType;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -30,8 +32,6 @@ import static io.resttestgen.core.datatype.parameter.ParameterUtils.isArrayOfLea
 public class NominalFuzzer extends Fuzzer {
 
     private static final Logger logger = LogManager.getLogger(NominalFuzzer.class);
-    private static final ExtendedRandom random = Environment.getInstance().getRandom();
-
     private final Operation operation;
     private Operation editableOperation;
     private ParameterValueProvider parameterValueProvider = ParameterValueProviderCachedFactory.getParameterValueProvider(ParameterValueProviderType.ENUM_AND_EXAMPLE_PRIORITY);
@@ -68,6 +68,7 @@ public class NominalFuzzer extends Fuzzer {
         populateArrays();
         idpHelper.extractExampleValuesFromRequiresIpds();
         setValueToLeaves();
+        StructuredParametersHelper.complete(editableOperation, parameterValueProvider);
         idpHelper.applyInterParameterDependencies();
 
         // Create a test interaction from the operation
@@ -122,26 +123,27 @@ public class NominalFuzzer extends Fuzzer {
 
 
     /**
-     * Resolves combines schemas. Not yet supported
-     * TODO: implement
+     * Resolves combined schemas: merges allOf, picks a random schema of oneOf and anyOf.
      */
-    public void resolveCombinedSchemas() {}
+    public void resolveCombinedSchemas() {
+        CombinedSchemasResolver.resolve(editableOperation);
+    }
 
     /**
      * Fills arrays with copies of their reference element.
-     * TODO: support uniqueItems: true
      */
     public void populateArrays() {
         Collection<ArrayParameter> arrays = editableOperation.getArrays();
         LinkedList<ArrayParameter> queue = new LinkedList<>(arrays);
         while (!queue.isEmpty()) {
             ArrayParameter array = queue.getFirst();
-            int n = random.nextShortLength(array.getMinItems(), array.getMaxItems());
+            int n = random().nextShortLength(array.getMinItems(), array.getMaxItems());
 
             // If not required, remove array with a 0.7 probability
-            if (!array.isRequired() && random.nextInt(10) < 8) {
+            if (!array.isRequired() && random().nextInt(10) < 8) {
                 n = 0;
             }
+            n = StructuredParametersHelper.getValidSize(array, n);
 
             for (int i = 0; i < n; i++) {
                 Parameter referenceElementCopy = array.getReferenceElement().deepClone();
@@ -161,12 +163,24 @@ public class NominalFuzzer extends Fuzzer {
         Collection<LeafParameter> leaves = editableOperation.getLeaves();
         for (LeafParameter leaf : leaves) {
 
+            // Read-only properties are never sent, even if required
+            if (leaf.isExcludedFromRequests()) {
+                continue;
+            }
+
             // If parameter is not mandatory or if it is not part of an array, set value with 25% probability
             // Null parameters will be removed by the request manager
-            if (leaf.isRequired() || random.nextInt(100) < PROBABILITY_TO_KEEP_A_NON_REQUIRED_LEAF ||
+            if (leaf.isRequired() || random().nextInt(100) < PROBABILITY_TO_KEEP_A_NON_REQUIRED_LEAF ||
                     (leaf.getParent() != null && leaf.getParent() instanceof ArrayParameter)) {
                 leaf.setValueWithProvider(parameterValueProvider);
             }
         }
+    }
+
+    /**
+     * Not stored in a field, because the environment can be set up again after this class is loaded.
+     */
+    private static ExtendedRandom random() {
+        return Environment.getInstance().getRandom();
     }
 }

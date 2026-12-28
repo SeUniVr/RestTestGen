@@ -3,6 +3,7 @@ package io.resttestgen.core.datatype.rule;
 import io.resttestgen.core.datatype.ParameterName;
 import io.resttestgen.core.datatype.parameter.Parameter;
 import io.resttestgen.core.openapi.Operation;
+import io.resttestgen.core.testing.TestResult;
 import io.resttestgen.core.testing.TestSequence;
 import kotlin.Pair;
 import org.jetbrains.annotations.NotNull;
@@ -78,7 +79,9 @@ public class RequiredRule extends Rule {
         if (!parameters.isEmpty()) {
             parameters.forEach(Parameter::remove);
 
-            if (playSequence(clonedSequence).isFail()) {
+            // The request is rejected with a client error, or causes a server error
+            TestResult result = playSequence(clonedSequence);
+            if (result.isUnknown() || result.isFail()) {
                 if (required) {
                     return Set.of(this);
                 }

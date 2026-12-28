@@ -48,10 +48,11 @@ public class Operation {
     private Set<Parameter> queryParameters = new HashSet<>();
     private Set<Parameter> cookieParameters = new HashSet<>();
     private String requestContentType;
-    private StructuredParameter requestBody;
+    private final Map<String, String> requestEncoding = new HashMap<>(); // Media types of the fields of the body
+    private Parameter requestBody;
     private String requestBodyDescription;
 
-    private final Map<String, StructuredParameter> outputParameters = new HashMap<>();
+    private final Map<String, Parameter> outputParameters = new HashMap<>();
     private StructuredParameter responseBody;
 
     // Inter-parameter dependencies
@@ -87,7 +88,6 @@ public class Operation {
         // Parsing of IPDs
         for (String dependency : interParameterDependencies) {
             dependency = dependency.trim();
-            System.out.println(dependency);
 
             // Requires IPDs
             Pattern pattern = Pattern.compile("IF (.*) THEN (.*);");
@@ -141,19 +141,22 @@ public class Operation {
         Map<String, Object> requestBody = OpenApiParser.safeGet(operationMap, "requestBody", LinkedTreeMap.class);
         this.requestBodyDescription = OpenApiParser.safeGet(requestBody, "description", String.class);
         Map<String, Object> content = OpenApiParser.safeGet(requestBody, "content", LinkedTreeMap.class);
-        Map<String, Object> jsonContent = OpenApiParser.safeGet(content, "application/json", LinkedTreeMap.class);
-        if (!jsonContent.isEmpty()) {
-            this.requestContentType = "application/json";
-        } else {
-            jsonContent = OpenApiParser.safeGet(content, "application/x-www-form-urlencoded", LinkedTreeMap.class);
-            if (!jsonContent.isEmpty()) {
-                this.requestContentType = "application/x-www-form-urlencoded";
-            } else {
-                jsonContent = OpenApiParser.safeGet(content, "*/*", LinkedTreeMap.class);
-                if (!jsonContent.isEmpty()) {
-                    this.requestContentType = "application/json";
+        Map.Entry<String, Map<String, Object>> bodyContent = bodyContent(content, "request body");
+        if (bodyContent == null) {
+            bodyContent = textContent(content);
+        }
+        if (bodyContent == null || isAnyFile(content) || ParameterFactory.isBinary(getSchema(bodyContent.getValue()))) {
+            bodyContent = fileContent(content);
+        }
+        Map<String, Object> jsonContent = bodyContent == null ? new LinkedTreeMap<>() : bodyContent.getValue();
+        if (bodyContent != null) {
+            this.requestContentType = bodyContent.getKey();
+            Map<String, Object> encoding = OpenApiParser.safeGet(bodyContent.getValue(), "encoding", LinkedTreeMap.class);
+            encoding.forEach((field, value) -> {
+                if (value instanceof Map && ((Map<?, ?>) value).get("contentType") instanceof String) {
+                    requestEncoding.put(field, (String) ((Map<?, ?>) value).get("contentType"));
                 }
-            }
+            });
         }
         Map<String, Object> schema = OpenApiParser.safeGet(jsonContent, "schema", LinkedTreeMap.class);
 
@@ -161,7 +164,13 @@ public class Operation {
             try {
                 // Set location for Parameter init
                 schema.put("in", "request_body");
-                setRequestBody(ParameterFactory.getStructuredParameter(schema, ""));
+                setRequestBody(ParameterFactory.getRequestBodyParameter(schema, ""));
+                if (this.requestBody instanceof LeafParameter) {
+                    this.requestBody.setRequired(Boolean.TRUE.equals(requestBody.get("required")));
+                }
+
+                // Examples of the whole body, next to its schema
+                OpenApiParser.getExamples(jsonContent).forEach(this.requestBody::addExample);
             } catch (ParameterCreationException e) {
                 logger.warn("Skipping \"request body\" in operation \"{}\" due to a ParameterCreationException.", this);
             } catch (UnsupportedSpecificationFeature e) {
@@ -175,13 +184,8 @@ public class Operation {
         for (Map.Entry<String, Object> responseMap : responses.entrySet()) {
             Map<String, Object> response = (Map<String, Object>) responseMap.getValue();
             content = OpenApiParser.safeGet(response, "content", LinkedTreeMap.class);
-            jsonContent = OpenApiParser.safeGet(content, "application/json", LinkedTreeMap.class);
-            if (jsonContent.isEmpty()) {
-                jsonContent = OpenApiParser.safeGet(content, "application/x-www-form-urlencoded", LinkedTreeMap.class);
-                if (jsonContent.isEmpty()) {
-                    jsonContent = OpenApiParser.safeGet(content, "*/*", LinkedTreeMap.class);
-                }
-            }
+            bodyContent = bodyContent(content, "response body " + responseMap.getKey());
+            jsonContent = bodyContent == null ? new LinkedTreeMap<>() : bodyContent.getValue();
             schema = OpenApiParser.safeGet(jsonContent, "schema", LinkedTreeMap.class);
 
             if (!schema.isEmpty()) {
@@ -190,7 +194,7 @@ public class Operation {
                     schema.put("in", "response_body");
                     putOutputParameter(
                             responseMap.getKey(),
-                            ParameterFactory.getStructuredParameter(schema, "")
+                            ParameterFactory.getBodyParameter(schema, "")
                     );
                 } catch (ParameterCreationException e) {
                     logger.warn("Skipping \"response body\" for status code \"{}\" due to a ParameterCreationException.", responseMap.getKey());
@@ -199,29 +203,6 @@ public class Operation {
                 }
             }
         }
-
-        // TODO: check if this code is required
-        // Fill targetSchemas with the schemaNames found at the first level of depth
-        /*this.targetSchemas.addAll(
-                pathParameters.stream().map(p -> p.getSchemaName())
-                        .filter(s -> s != null).collect(Collectors.toList())
-        );
-        this.targetSchemas.addAll(
-                queryParameters.stream().map(p -> p.getSchemaName())
-                        .filter(s -> s != null).collect(Collectors.toList())
-        );
-        this.targetSchemas.addAll(
-                headerParameters.stream().map(p -> p.getSchemaName())
-                        .filter(s -> s != null).collect(Collectors.toList())
-        );
-        this.targetSchemas.addAll(
-                cookieParameters.stream().map(p -> p.getSchemaName())
-                        .filter(s -> s != null).collect(Collectors.toList())
-        );
-
-        if (this.requestBody != null && this.requestBody.getSchemaName() != null) {
-            this.targetSchemas.add(this.requestBody.getSchemaName());
-        }*/
 
         logger.debug("\tPathParams: {}", pathParameters);
         logger.debug("\tQueryParams: {}", queryParameters);
@@ -254,6 +235,7 @@ public class Operation {
         other.cookieParameters.forEach(p -> addParameter(ParameterLocation.COOKIE, p.deepClone()));
 
         requestContentType = other.requestContentType;
+        requestEncoding.putAll(other.requestEncoding);
 
         setRequestBody(other.requestBody != null ? other.requestBody.deepClone() : null);
         requestBodyDescription = other.requestBodyDescription;
@@ -349,7 +331,7 @@ public class Operation {
         return parameters;
     }
 
-    public StructuredParameter getSuccessfulOutputParameters() {
+    public Parameter getSuccessfulOutputParameters() {
         for (String key : outputParameters.keySet()) {
             if (key.startsWith("2")) {
                 return outputParameters.get(key);
@@ -386,7 +368,7 @@ public class Operation {
         return cookieParameters;
     }
 
-    public StructuredParameter getRequestBody() {
+    public Parameter getRequestBody() {
         return requestBody;
     }
 
@@ -463,6 +445,12 @@ public class Operation {
             case HEADER: removed = this.headerParameters.remove(element); break;
             case QUERY: removed = this.queryParameters.remove(element); break;
             case COOKIE: removed = this.cookieParameters.remove(element); break;
+            case REQUEST_BODY:
+                removed = this.requestBody == element;
+                if (removed) {
+                    this.requestBody = null;
+                }
+                break;
         }
 
         if (removed) {
@@ -486,7 +474,7 @@ public class Operation {
         }
     }
 
-    public void putOutputParameter(String code, StructuredParameter parameter) {
+    public void putOutputParameter(String code, Parameter parameter) {
         if (parameter != null) {
             parameter.setOperation(this);
             parameter.setLocation(ParameterLocation.RESPONSE_BODY);
@@ -580,7 +568,7 @@ public class Operation {
         }
     }
 
-    public void setRequestBody(StructuredParameter requestBody) {
+    public void setRequestBody(Parameter requestBody) {
         if (isReadOnly) {
             throw new EditReadOnlyOperationException(this);
         }
@@ -624,7 +612,7 @@ public class Operation {
         return parameters;
     }
 
-    public Map<String, StructuredParameter> getOutputParameters() {
+    public Map<String, Parameter> getOutputParameters() {
         if (isReadOnly) {
             return Collections.unmodifiableMap(outputParameters);
         }
@@ -660,13 +648,16 @@ public class Operation {
             firstLevelParameters.addAll(getFirstLevelParameters(((ArrayParameter) element).getReferenceElement()));
         } else if (element instanceof LeafParameter) {
             firstLevelParameters.add(element);
+        } else if (element instanceof CombinedSchemaParameter) {
+            ((CombinedSchemaParameter) element).getParametersSchemas()
+                    .forEach(schema -> firstLevelParameters.addAll(getFirstLevelParameters(schema)));
         }
         return firstLevelParameters;
     }
 
     public Set<Parameter> getOutputParametersSet() {
         Set<Parameter> outParams = new HashSet<>();
-        for (StructuredParameter responseBody : outputParameters.values()) {
+        for (Parameter responseBody : outputParameters.values()) {
             outParams.addAll(ParameterUtils.getReferenceLeaves(responseBody));
         }
         return outParams;
@@ -753,8 +744,128 @@ public class Operation {
         this.isReadOnly = true;
     }
 
+    /**
+     * The media type to parse of a request or response body, with its content: JSON (also with parameters or as a
+     * +json suffix, e.g., application/merge-patch+json, recorded with its own name), form, any (as JSON), in this
+     * order; otherwise the first other media type whose schema is an object or an array (e.g.,
+     * application/octet-stream with the schema of the metadata), recorded with its own name, its values being sent as
+     * JSON. Null if there is none.
+     */
+    private Map.Entry<String, Map<String, Object>> bodyContent(Map<String, Object> content, String body) {
+
+        // Collect media types, without parameters
+        Map<String, Map<String, Object>> byType = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : content.entrySet()) {
+            // Media types without content (e.g., "application/json": {}) are skipped
+            if (entry.getValue() instanceof Map && !((Map<?, ?>) entry.getValue()).isEmpty()) {
+                byType.putIfAbsent(entry.getKey().split(";")[0].strip().toLowerCase(),
+                        (Map<String, Object>) entry.getValue());
+            }
+        }
+
+        // Look for JSON
+        if (byType.containsKey("application/json")) {
+            return Map.entry("application/json", byType.get("application/json"));
+        }
+
+        // Look for JSON variants
+        for (Map.Entry<String, Map<String, Object>> entry : byType.entrySet()) {
+            if (entry.getKey().startsWith("application/") && entry.getKey().endsWith("+json")) {
+                // A range (e.g., application/*+json) is not a valid Content-Type
+                return entry.getKey().contains("*") ? Map.entry("application/json", entry.getValue()) : entry;
+            }
+        }
+
+        // Look for forms
+        if (byType.containsKey("application/x-www-form-urlencoded")) {
+            return Map.entry("application/x-www-form-urlencoded", byType.get("application/x-www-form-urlencoded"));
+        }
+
+        // Any media type: use JSON
+        if (byType.containsKey("*/*")) {
+            return Map.entry("application/json", byType.get("*/*"));
+        }
+
+        // Otherwise, use the first media type whose schema is an object or an array
+        for (Map.Entry<String, Map<String, Object>> entry : byType.entrySet()) {
+            if (isStructured(OpenApiParser.safeGet(entry.getValue(), "schema", LinkedTreeMap.class))) {
+                logger.info("Parsing the {} of operation \"{}\" from the schema of {}.", body, this, entry.getKey());
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The first textual media type (e.g., text/plain, application/x-yaml) of a request body whose schema is a string, a
+     * number, or a boolean, with its content. Null if there is none.
+     */
+    private static Map.Entry<String, Map<String, Object>> textContent(Map<String, Object> content) {
+        for (Map.Entry<String, Object> entry : content.entrySet()) {
+            String type = entry.getKey().split(";")[0].strip().toLowerCase();
+            if (isTextual(type) && ParameterFactory.isPlainValue(getSchema(entry.getValue()))) {
+                return Map.entry(type.equals("text/*") ? "text/plain" : type, (Map<String, Object>) entry.getValue());
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The first media type of a request body that is a file, with its content: those whose schema is binary, or a string if
+     * the media type is not textual (e.g., image/jpeg). Null if there is none.
+     */
+    private static Map.Entry<String, Map<String, Object>> fileContent(Map<String, Object> content) {
+        for (Map.Entry<String, Object> entry : content.entrySet()) {
+            String type = entry.getKey().split(";")[0].strip().toLowerCase();
+            Map<String, Object> schema = getSchema(entry.getValue());
+            if (!type.startsWith("multipart/") && !type.equals("application/x-www-form-urlencoded") &&
+                    (ParameterFactory.isBinary(schema) || ("string".equals(schema.get("type")) && !isTextual(type)))) {
+                return Map.entry(type, (Map<String, Object>) entry.getValue());
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Checks if any media type is accepted, and the string is described as a file (e.g., The raw file data).
+     * @return true if the body is a file of any type, false otherwise.
+     */
+    private static boolean isAnyFile(Map<String, Object> content) {
+        Map<String, Object> schema = getSchema(content.get("*/*"));
+        return content.size() == 1 && "string".equals(schema.get("type")) &&
+                OpenApiParser.safeGet(schema, "description", String.class).toLowerCase().matches("(?s).*\\bfile\\b.*");
+    }
+
+    /**
+     * Checks if values with the given media type are text (e.g., text/plain, application/x-yaml), also if unknown.
+     * @return true if the media type is textual, false otherwise.
+     */
+    public static boolean isTextual(String mediaType) {
+        return mediaType == null || mediaType.startsWith("text/") || mediaType.equals("application/x-www-form-urlencoded") || (!mediaType.startsWith("image/") &&
+                (mediaType.endsWith("json") || mediaType.endsWith("yaml") || mediaType.endsWith("xml")));
+    }
+
+    private static Map<String, Object> getSchema(Object mediaTypeContent) {
+        return mediaTypeContent instanceof Map ?
+                OpenApiParser.safeGet((Map<String, Object>) mediaTypeContent, "schema", LinkedTreeMap.class) : Map.of();
+    }
+
+    private static boolean isStructured(Map<String, Object> schema) {
+        return "object".equals(schema.get("type")) || "array".equals(schema.get("type"))
+                || schema.containsKey("properties") || schema.containsKey("items") || schema.containsKey("allOf")
+                || schema.containsKey("oneOf") || schema.containsKey("anyOf");
+    }
+
     public String getRequestContentType() {
         return requestContentType;
+    }
+
+    /**
+     * Returns the media types declared for the fields of the body.
+     * @return the media types, by name of the field.
+     */
+    public Map<String, String> getRequestEncoding() {
+        return Collections.unmodifiableMap(requestEncoding);
     }
 
     public void setRequestContentType(String requestContentType) {

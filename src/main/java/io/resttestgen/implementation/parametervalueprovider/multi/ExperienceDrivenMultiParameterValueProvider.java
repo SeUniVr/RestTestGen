@@ -63,6 +63,7 @@ public class ExperienceDrivenMultiParameterValueProvider extends ParameterValueP
                     choice -= filteredExperience.get(providerType).get();
                     if (choice < 0) {
                         result = providerType;
+                        break;
                     }
                 }
             }

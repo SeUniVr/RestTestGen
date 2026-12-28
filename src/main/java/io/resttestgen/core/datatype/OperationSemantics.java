@@ -1,5 +1,7 @@
 package io.resttestgen.core.datatype;
 
+import io.resttestgen.core.datatype.parameter.Parameter;
+import io.resttestgen.core.datatype.parameter.combined.CombinedSchemaParameter;
 import io.resttestgen.core.datatype.parameter.structured.ArrayParameter;
 import io.resttestgen.core.datatype.parameter.structured.ObjectParameter;
 import io.resttestgen.core.openapi.Operation;
@@ -42,11 +44,17 @@ public enum OperationSemantics {
 
         // Infer if read is actually read-multi
         if (inferredOperationSemantics == READ && operation.getSuccessfulOutputParameters() != null) {
-            if (operation.getSuccessfulOutputParameters() instanceof ArrayParameter) {
+            Parameter root = operation.getSuccessfulOutputParameters();
+
+            // Consider the first schema of combined bodies
+            while (root instanceof CombinedSchemaParameter) {
+                root = ((CombinedSchemaParameter) root).getParametersSchemas().get(0);
+            }
+            if (root instanceof ArrayParameter) {
                 inferredOperationSemantics = READ_MULTI;
             }
-            if (operation.getSuccessfulOutputParameters() instanceof ObjectParameter) {
-                ObjectParameter rootObject = (ObjectParameter) operation.getSuccessfulOutputParameters();
+            if (root instanceof ObjectParameter) {
+                ObjectParameter rootObject = (ObjectParameter) root;
                 if (rootObject.getProperties().size() == 1 && rootObject.getProperties().get(0) instanceof ArrayParameter) {
                     inferredOperationSemantics = READ_MULTI;
                 }

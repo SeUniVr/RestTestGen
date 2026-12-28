@@ -1,8 +1,6 @@
 package io.resttestgen.implementation.interactionprocessor;
 
 import io.resttestgen.core.Environment;
-import io.resttestgen.core.datatype.parameter.Parameter;
-import io.resttestgen.core.datatype.parameter.ParameterUtils;
 import io.resttestgen.core.datatype.parameter.leaves.LeafParameter;
 import io.resttestgen.core.dictionary.Dictionary;
 import io.resttestgen.core.dictionary.DictionaryEntry;
@@ -14,7 +12,7 @@ import java.util.Optional;
 
 public class RequestDictionaryInteractionProcessor extends InteractionProcessor {
 
-    private static final Dictionary globalRequestDictionary = Environment.getInstance().getGlobalRequestDictionary();
+    private final Dictionary globalRequestDictionary = Environment.getInstance().getGlobalRequestDictionary();
     private Optional<Dictionary> localRequestDictionary = Optional.empty();
 
     /**
@@ -29,11 +27,12 @@ public class RequestDictionaryInteractionProcessor extends InteractionProcessor 
 
     @Override
     public void process(TestInteraction testInteraction) {
-        testInteraction.getFuzzedOperation().getAllRequestParameters().stream()
-                .filter(ParameterUtils::isLeaf)
-                .filter(Parameter::hasValue)
-                .forEach(p -> {
-                    DictionaryEntry entry = new DictionaryEntry((LeafParameter) p);
+
+        // Not from the set of all parameters, that has only one of the elements of an array
+        testInteraction.getFuzzedOperation().getLeaves().stream()
+                .filter(LeafParameter::hasValue)
+                .forEach(leaf -> {
+                    DictionaryEntry entry = new DictionaryEntry(leaf);
                     globalRequestDictionary.addEntry(entry);
                     localRequestDictionary.ifPresent(dictionary -> dictionary.addEntry(entry));
                 });

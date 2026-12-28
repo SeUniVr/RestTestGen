@@ -13,6 +13,10 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 
+/**
+ * Communicates with the Python component of DeepREST through named pipes. Messages to Python end with a new line, because
+ * on macOS the reader may never be notified that the pipe was closed.
+ */
 public class DeepReinforcementLearningProxy {
 
     private static final Logger logger = LogManager.getLogger(DeepReinforcementLearningProxy.class);
@@ -32,7 +36,7 @@ public class DeepReinforcementLearningProxy {
         }
         try {
             FileOutputStream fos = new FileOutputStream(J2P_PIPE);
-            fos.write(numOperations.toString().getBytes());
+            fos.write((numOperations + "\n").getBytes());
             fos.close();
         } catch (IOException e) {
             logger.error(e);
@@ -57,7 +61,7 @@ public class DeepReinforcementLearningProxy {
     public static void sendResult(@NotNull HttpStatusCode statusCode) {
         try {
             FileOutputStream fos = new FileOutputStream(J2P_PIPE);
-            fos.write(statusCode.toString().getBytes());
+            fos.write((statusCode + "\n").getBytes());
             fos.close();
         } catch (IOException e) {
             logger.error(e);

@@ -1,6 +1,8 @@
 package io.resttestgen.core.datatype;
 
 import io.resttestgen.core.datatype.parameter.Parameter;
+import io.resttestgen.core.datatype.parameter.combined.CombinedSchemaParameter;
+import io.resttestgen.core.datatype.parameter.leaves.LeafParameter;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterLocation;
 import opennlp.tools.stemmer.PorterStemmer;
 import org.apache.logging.log4j.LogManager;
@@ -11,8 +13,8 @@ import java.util.*;
 public class NormalizedParameterName {
 
     private static Set<String> qualifiableNames;
+    private static Set<String> resourceNames = Set.of();
     private final static PorterStemmer stemmer = new PorterStemmer();
-    private final static Set<String> qualifiedNames = new HashSet<>();
 
     private String normalizedParameterName;
 
@@ -41,6 +43,23 @@ public class NormalizedParameterName {
 
     }
 
+    /**
+     * Collects the names of the resources of an API: the path segments followed by a path parameter (e.g., pets in
+     * /pets/{petId}). To be called before computing the names of the parameters of the API.
+     * @param endpoints all the endpoints of the API.
+     */
+    public static void setResourceNames(Collection<String> endpoints) {
+        resourceNames = new HashSet<>();
+        for (String endpoint : endpoints) {
+            String[] segments = endpoint.split("/");
+            for (int i = 1; i < segments.length; i++) {
+                if (segments[i].startsWith("{") && !segments[i - 1].isEmpty() && !segments[i - 1].contains("{")) {
+                    resourceNames.add(segments[i - 1]);
+                }
+            }
+        }
+    }
+
     public static String computeNormalizedName(String name) {
 
         if (name.length() <= 2) {
@@ -63,10 +82,14 @@ public class NormalizedParameterName {
 
         ArrayList<String> stemmed = new ArrayList<>();
 
+        // Stem names of resources (e.g., revisionId) until they do not change, to match those that are qualified, that
+        // are stemmed more than once (revision, revis, revi)
+        boolean isQualified = qualifiableNames.contains(stemmer.stem(tokens[tokens.length - 1].toLowerCase()));
+
         // Stem each token
-        for (String token : tokens) {
-            if (!token.isEmpty()) {
-                stemmed.add(stemmer.stem(token));
+        for (int i = 0; i < tokens.length; i++) {
+            if (!tokens[i].isEmpty()) {
+                stemmed.add(isQualified && i < tokens.length - 1 ? stemCompletely(tokens[i]) : stemmer.stem(tokens[i]));
             }
         }
 
@@ -83,6 +106,19 @@ public class NormalizedParameterName {
         return normalizedName.toString();
     }
 
+    /**
+     * In lower case, because the stemmer does not recognize upper case vowels.
+     */
+    private static String stemCompletely(String word) {
+        word = word.toLowerCase();
+        String stemmed = stemmer.stem(word);
+        while (!stemmed.equals(word)) {
+            word = stemmed;
+            stemmed = stemmer.stem(word);
+        }
+        return stemmed;
+    }
+
     public static NormalizedParameterName computeParameterNormalizedName(Parameter parameter) {
         return new NormalizedParameterName(qualifyName(parameter));
     }
@@ -91,12 +127,23 @@ public class NormalizedParameterName {
 
         String name = parameter.getName().toString();
 
+        // Bodies with a single value have no name: use the operation
+        if (parameter instanceof LeafParameter && parameter.getOperation() != null &&
+                parameter == parameter.getOperation().getRequestBody()) {
+            return parameter.getOperation() + " body";
+        }
+
         // Check whether the name is qualifiable. Skip header parameters.
         if (qualifiableNames != null && qualifiableNames.contains(stemmer.stem(name)) &&
                 !parameter.getLocation().equals(ParameterLocation.HEADER)) {
 
             // First, check out if it has a parent
             Parameter parent = parameter.getParent();
+
+            // Skip combined schemas, that have the same name of their schemas
+            while (parent instanceof CombinedSchemaParameter) {
+                parent = parent.getParent();
+            }
 
             // Check for the parent node name
             if (parent != null && !parent.getNormalizedName().toString().isEmpty()) {
@@ -109,41 +156,39 @@ public class NormalizedParameterName {
                     qualified = parent.getNormalizedName() + name.substring(0,1).toUpperCase();
                 }
 
-                qualifiedNames.add(qualified);
                 return qualified;
             }
 
-            // Check for additional info in the parameter's endpoint
-            String endpoint = parameter.getOperation().getEndpoint();
-            String[] tokens = endpoint.split("/");
-            ArrayList<String> keywords = new ArrayList<>();
-
-            // Remove path parameters from the path
-            for (String token : tokens) {
-                if (!token.contains("{") && !token.isEmpty()) {
-                    keywords.add(token);
-                }
-            }
-
-            // Check for matches with already qualified names
-            for (String keyword : keywords) {
-                String candidateName = computeNormalizedName(stemmer.stem(keyword) + "_" + name);
-
-                if (qualifiedNames.contains(candidateName)) {
-                    return candidateName;
-                }
-            }
-
-            // If no candidate has a match, qualify using the last URL part of the path
-            String candidateName = !keywords.isEmpty() ?
-                    computeNormalizedName(stemmer.stem(keywords.get(keywords.size() - 1)) + "_" + name) :
-                    name;
-            qualifiedNames.add(candidateName);
-            return candidateName;
+            // Otherwise, use the resource in the endpoint
+            return qualifyNameWithEndpoint(parameter);
         }
 
         // No match is found, name cannot be qualified
         return name;
+    }
+
+    /**
+     * Qualifies the name with the last resource in the endpoint (e.g., pets in /pets/{petId}/approve), or with the last
+     * segment if there are no resources. Path parameters only use the segments before them. The result only depends on
+     * the endpoints, and not on the parameters already qualified.
+     */
+    private static String qualifyNameWithEndpoint(Parameter parameter) {
+        String name = parameter.getName().toString();
+        String qualifier = null;
+
+        for (String segment : parameter.getOperation().getEndpoint().split("/")) {
+            if (parameter.getLocation() == ParameterLocation.PATH && segment.contains("{" + name + "}")) {
+                break;
+            }
+            if (segment.isEmpty() || segment.contains("{")) {
+                continue;
+            }
+            if (qualifier == null || resourceNames.contains(segment) || !resourceNames.contains(qualifier)) {
+                qualifier = segment;
+            }
+        }
+
+        return qualifier == null ? name : computeNormalizedName(qualifier + "_" + name);
     }
 
     /**
@@ -181,37 +226,11 @@ public class NormalizedParameterName {
                     qualified = parent.getNormalizedName() + name.substring(0,1).toUpperCase();
                 }
 
-                qualifiedNames.add(qualified);
                 return qualified;
             }
 
-            // Check for additional info in parameter endpoint
-            String endpoint = parameter.getOperation().getEndpoint();
-            String[] tokens = endpoint.split("/");
-            ArrayList<String> keywords = new ArrayList<>();
-
-            // Remove path parameters from the path
-            for (String token : tokens) {
-                if (!token.contains("{") && !token.isEmpty()) {
-                    keywords.add(token);
-                }
-            }
-
-            // Check for matches with already qualified names
-            for (String keyword : keywords) {
-                String candidateName = computeNormalizedName(stemmer.stem(keyword) + "_" + name);
-
-                if (qualifiedNames.contains(candidateName)) {
-                    return candidateName;
-                }
-            }
-
-            // If no candidate has a match, qualify using last URL part of the path
-            String candidateName = !keywords.isEmpty() ?
-                    computeNormalizedName(stemmer.stem(keywords.get(keywords.size() - 1)) + "_" + name) :
-                    name;
-            qualifiedNames.add(candidateName);
-            return candidateName;
+            // Otherwise, use the resource in the endpoint
+            return qualifyNameWithEndpoint(parameter);
         }
 
         // No match is found, name cannot be qualified

@@ -9,6 +9,9 @@ import io.resttestgen.core.helper.ExtendedRandom;
 import io.resttestgen.core.openapi.OpenApi;
 import io.resttestgen.core.openapi.OpenApiParser;
 import io.resttestgen.core.operationdependencygraph.OperationDependencyGraph;
+import io.resttestgen.core.testing.TestRunner;
+import io.resttestgen.core.testing.TimeBudget;
+import io.resttestgen.core.testing.parametervalueprovider.ParameterValueProviderCachedFactory;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
@@ -33,6 +36,7 @@ public class Environment {
     private Dictionary partialDictionary;
     private ExtendedRandom random;
     private Experience experience;
+    private TimeBudget timeBudget = new TimeBudget(0);
 
     private Environment() {}
 
@@ -55,6 +59,12 @@ public class Environment {
         this.partialDictionary = new Dictionary();
         this.random = new ExtendedRandom();
         this.experience = new Experience();
+
+        // They hold objects of the previous environment, or of this one while it was incomplete
+        TestRunner.reset();
+        ParameterValueProviderCachedFactory.reset();
+
+        this.timeBudget = new TimeBudget(configuration.getTimeBudget());
 
         return this;
     }
@@ -120,6 +130,14 @@ public class Environment {
 
     public Experience getExperience() {
         return experience;
+    }
+
+    public TimeBudget getTimeBudget() {
+        return timeBudget;
+    }
+
+    public void setTimeBudget(TimeBudget timeBudget) {
+        this.timeBudget = timeBudget;
     }
 
     /**

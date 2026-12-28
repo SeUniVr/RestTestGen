@@ -80,6 +80,11 @@ public class ObjectsVisitor implements Visitor<Collection<ObjectParameter>> {
 
     @Override
     public Collection<ObjectParameter> visit(CombinedSchemaParameter element) {
-        return List.of();
+        if (element.getOutputParameterSchema() != null) {
+            return element.getOutputParameterSchema().accept(this);
+        }
+        List<ObjectParameter> objects = new LinkedList<>();
+        element.getParametersSchemas().forEach(schema -> objects.addAll(schema.accept(this)));
+        return objects;
     }
 }

@@ -1,6 +1,8 @@
 package io.resttestgen.core.datatype.parameter;
 
+import com.google.gson.JsonParser;
 import io.resttestgen.core.datatype.ParameterName;
+import io.resttestgen.core.datatype.parameter.leaves.LeafParameter;
 import io.resttestgen.core.datatype.parameter.leaves.NumberParameter;
 import io.resttestgen.core.datatype.parameter.leaves.StringParameter;
 import io.resttestgen.core.datatype.parameter.structured.ObjectParameter;
@@ -32,5 +34,30 @@ public class TestObjectParameter {
         objectParameter.addChild(num1);
         assertEquals(2, objectParameter.getChildren().size());
         assertEquals(1, objectParameter.getChildren().stream().filter(p -> p.equals(num1)).count());
+    }
+
+    @Test
+    public void testJsonPropertiesWithEquivalentNames() {
+
+        // Names are trimmed: properties whose names only differ in spaces are the same, the first one is kept
+        for (String other : new String[]{"null", "1", "true", "{}", "[]", "\"text\""}) {
+            ObjectParameter object = parse("{\"\": \"first\", \"   \": " + other + ", \"id\": 7}");
+            assertEquals(2, object.getChildren().size(), other);
+            assertEquals("first", getValue(object, ""), other);
+            assertEquals(7.0, ((Number) getValue(object, "id")).doubleValue(), other);
+        }
+
+        // Also when the incompatible properties are nested
+        ObjectParameter nested = parse("{\"a\": {\"x\": 1}, \"a \": {\"x\": \"text\"}, \"id\": 7}");
+        assertEquals(2, nested.getChildren().size());
+    }
+
+    private static ObjectParameter parse(String json) {
+        return (ObjectParameter) ParameterFactory.getParameter(JsonParser.parseString(json), null);
+    }
+
+    private static Object getValue(ObjectParameter object, String name) {
+        return ((LeafParameter) object.getChildren().stream().filter(p -> p.getName().toString().equals(name))
+                .findFirst().get()).getConcreteValue();
     }
 }

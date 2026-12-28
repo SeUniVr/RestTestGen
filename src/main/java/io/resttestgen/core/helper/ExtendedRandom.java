@@ -6,10 +6,15 @@ import io.resttestgen.core.dictionary.Dictionary;
 import io.resttestgen.core.dictionary.DictionaryEntry;
 import org.iban4j.CountryCode;
 import org.iban4j.Iban;
+import org.iban4j.IbanUtil;
+import org.iban4j.bban.BbanStructure;
+import org.iban4j.bban.BbanStructureEntry;
 
+import java.nio.ByteBuffer;
 import java.io.IOException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -23,6 +28,20 @@ import static java.time.temporal.ChronoUnit.SECONDS;
  */
 public class ExtendedRandom extends Random {
 
+    public static final int MAX_ATTEMPTS_FOR_LENGTH = 10;
+
+    // The last one is the em space
+    private static final List<String> BLANK_CHARACTERS = List.of(" ", "\t", "\u2003");
+
+    private static final String DIGITS = "0123456789";
+    private static final String UPPERCASE_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+    private static final List<String> OTHER_DATE_FORMATS = List.of("yyyy/MM/dd", "dd/MM/yyyy", "MM/dd/yyyy",
+            "dd-MM-yyyy", "dd.MM.yyyy", "yyyyMMdd");
+    private static final List<String> OTHER_DATE_TIME_FORMATS = List.of("yyyy/MM/dd HH:mm:ss", "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'+02:00'", "yyyy-MM-dd",
+            "dd/MM/yyyy HH:mm:ss", "EEE, dd MMM yyyy HH:mm:ss 'GMT'");
+
     /**
      * Returns a positive integer.
      * @return the positive integer.
@@ -34,7 +53,7 @@ public class ExtendedRandom extends Random {
      * Generates a random length (integer) value according to the minimum and maximum values provided. Useful for
      * string or array lengths.
      * @param minLength minimum length, null = 0
-     * @param maxLength maximum length, if null, no maximum value is used
+     * @param maxLength maximum length, if null (or lower than the minimum) no maximum value is used
      * @return an integer value among minLength (or 0 if null) and maxLength, or without bound if maxLength == null
      */
     public int nextLength(Integer minLength, Integer maxLength) {
@@ -43,6 +62,9 @@ public class ExtendedRandom extends Random {
         }
         if (minLength == null || minLength < 0) {
             minLength = 0;
+        }
+        if (maxLength != null && maxLength < minLength) {
+            maxLength = null;
         }
 
         // If minLength and maxLength are the same, there is no reason to generate a random length.
@@ -62,8 +84,8 @@ public class ExtendedRandom extends Random {
     /**
      * Same as nextLength(), but returns lower values.
      * @param minLength minimum length, null = 0
-     * @param maxLength maximum length, if null no maximum value is used
-      @return an integer value among minLength (or 0 if null) and maxLength, or without bound if maxLength == null
+     * @param maxLength maximum length, if null (or lower than the minimum) no maximum value is used
+     * @return an integer value among minLength (or 0 if null) and maxLength, or without bound if maxLength == null
      */
     public int nextShortLength(Integer minLength, Integer maxLength) {
         if (maxLength != null && maxLength == 0) {
@@ -71,6 +93,9 @@ public class ExtendedRandom extends Random {
         }
         if (minLength == null || minLength < 0) {
             minLength = 0;
+        }
+        if (maxLength != null && maxLength < minLength) {
+            maxLength = null;
         }
 
         // If minLength and maxLength are the same, there is no reason to generate a random length.
@@ -100,7 +125,28 @@ public class ExtendedRandom extends Random {
     }
 
     /**
-     * Generates a random string in different formats, of a given length.
+     * Generates a random string in different formats, whose length is always within the given bounds.
+     * @param minLength minimum length, null = 0
+     * @param maxLength maximum length, if null no maximum value is used
+     * @return the generated string.
+     */
+    public String nextString(Integer minLength, Integer maxLength) {
+        int length = nextLength(minLength, maxLength);
+        for (int i = 0; i < MAX_ATTEMPTS_FOR_LENGTH; i++) {
+            String string = nextString(length);
+            if (isLengthWithin(string, minLength, maxLength)) {
+                return string;
+            }
+        }
+        return nextRandomString(length);
+    }
+
+    public static boolean isLengthWithin(String string, Integer minLength, Integer maxLength) {
+        return (minLength == null || string.length() >= minLength) && (maxLength == null || string.length() <= maxLength);
+    }
+
+    /**
+     * Generates a random string in different formats. The length is only indicative, as some formats ignore it.
      * @param length the wanted length for the string.
      * @return the generated string.
      */
@@ -144,8 +190,19 @@ public class ExtendedRandom extends Random {
             return nextIPV4();
         } else if (p < 94) {
             return nextIPV6();
+        } else if (p < 96) {
+            return nextBlankString(length);
         }
         return nextRandomString(length);
+    }
+
+    /**
+     * Generates a string of whitespace only: many frameworks read it as a missing value, if they do not reject it.
+     * @param length the length of the string (0 = 1).
+     * @return the generated string.
+     */
+    public String nextBlankString(int length) {
+        return nextElement(BLANK_CHARACTERS).orElseThrow().repeat(Math.max(1, length));
     }
 
     /**
@@ -186,14 +243,7 @@ public class ExtendedRandom extends Random {
             }
             int index = this.nextInt(sourceString.length());
 
-            // Double quotes are escaped to prevent errors in JSON. FIXME: apply escaping only to JSON renderer
-            if (sourceString.charAt(index) == '"') {
-                generatedString.append("\\\"");
-            } else if (sourceString.charAt(index) == '\\') {
-                generatedString.append("\\\\");
-            } else {
-                generatedString.append(sourceString.charAt(index));
-            }
+            generatedString.append(sourceString.charAt(index));
         }
 
         return generatedString.toString();
@@ -267,6 +317,49 @@ public class ExtendedRandom extends Random {
     }
 
     /**
+     * Returns a random date as required by the date format of OpenAPI (RFC 3339), e.g., 2018-10-14
+     * @return the date
+     */
+    public String nextStandardDate() {
+        return nextDateTime(LocalDateTime.of(2000, 1, 1, 0, 0, 0),
+                LocalDateTime.of(2020, 1, 1, 0, 0, 0), "yyyy-MM-dd");
+    }
+
+    /**
+     * Returns a random date and time as required by the date-time format of OpenAPI (RFC 3339), e.g.,
+     * 2018-10-14T17:18:03Z
+     * @return the date and time
+     */
+    public String nextStandardDateTime() {
+        return nextDateTime(LocalDateTime.of(2000, 1, 1, 0, 0, 0),
+                LocalDateTime.of(2022, 1, 1, 0, 0, 0), "yyyy-MM-dd'T'HH:mm:ss'Z'");
+    }
+
+    /**
+     * Returns a random date in a format commonly used by APIs, other than the standard one
+     * @return the date
+     */
+    public String nextDateInOtherFormat() {
+        return nextDateTime(LocalDateTime.of(2000, 1, 1, 0, 0, 0), LocalDateTime.of(2020, 1, 1, 0, 0, 0),
+                nextElement(OTHER_DATE_FORMATS).orElseThrow());
+    }
+
+    /**
+     * Returns a random date and time in a format commonly used by APIs, other than the standard one
+     * @return the date and time
+     */
+    public String nextDateTimeInOtherFormat() {
+
+        // UNIX timestamp, in milliseconds or seconds
+        if (nextInt(4) == 0) {
+            long timestamp = System.currentTimeMillis() + nextLong(-100000L, 100000L);
+            return String.valueOf(nextBoolean() ? timestamp : timestamp / 1000);
+        }
+        return nextDateTime(LocalDateTime.of(2000, 1, 1, 0, 0, 0), LocalDateTime.of(2022, 1, 1, 0, 0, 0),
+                nextElement(OTHER_DATE_TIME_FORMATS).orElseThrow());
+    }
+
+    /**
      * Returns a random date and time between min and max
      * @param min inclusive min date and time
      * @param max inclusive min date and time
@@ -286,9 +379,45 @@ public class ExtendedRandom extends Random {
                 LocalDateTime.of(2000, 1, 1, max.getHour(), max.getMinute(), max.getSecond()), "HH:mm:ss");
     }
 
-    public String nextTimeDuration()
-    {
-        return nextTime(LocalTime.of(0, 0, 0), LocalTime.of(0, 1, 0));
+    /**
+     * Returns a random time as required by the time format of OpenAPI 3.1 (RFC 3339), e.g., 17:18:03Z
+     * @return the time
+     */
+    public String nextStandardTime() {
+        return nextTime() + "Z";
+    }
+
+    /**
+     * Returns a random time without seconds, e.g., 17:18
+     * @return the time
+     */
+    public String nextShortTime() {
+        return nextTime().substring(0, 5);
+    }
+
+    /**
+     * Returns a random duration in hours, minutes, and seconds, e.g., 00:01:30
+     * @return the duration
+     */
+    public String nextTimeDuration() {
+        return LocalTime.ofSecondOfDay(nextDurationSeconds()).format(DateTimeFormatter.ISO_LOCAL_TIME);
+    }
+
+    /**
+     * Returns a random duration as required by the duration format of OpenAPI 3.1 (ISO 8601), e.g., PT1M30S
+     * @return the duration
+     */
+    public String nextStandardDuration() {
+        return Duration.ofSeconds(nextDurationSeconds()).toString();
+    }
+
+    /**
+     * Generates a random duration, up to one minute, one hour, or 12 hours, with the same probability.
+     * @return the number of seconds.
+     */
+    private int nextDurationSeconds() {
+        int max = nextElement(List.of(60, 3600, 43200)).orElseThrow();
+        return 1 + nextInt(max);
     }
 
     /**
@@ -299,7 +428,7 @@ public class ExtendedRandom extends Random {
      * @return string with the requested format
      */
     private String nextDateTime(LocalDateTime min, LocalDateTime max, String format) {
-        DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofPattern(format);
+        DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofPattern(format, Locale.ENGLISH);
         long seconds = nextLongInclusive(0, SECONDS.between(min, max));
         LocalDateTime randomDate = min.plusSeconds(seconds);
         return randomDate.format(dateTimeFormatter);
@@ -347,7 +476,12 @@ public class ExtendedRandom extends Random {
      * @return the UUID string.
      */
     public String nextUUID() {
-        return UUID.randomUUID().toString();
+        byte[] bytes = new byte[16];
+        nextBytes(bytes);
+        bytes[6] = (byte) (bytes[6] & 0x0f | 0x40); // Version 4 (random)
+        bytes[8] = (byte) (bytes[8] & 0x3f | 0x80); // Variant of RFC 9562
+        ByteBuffer buffer = ByteBuffer.wrap(bytes);
+        return new UUID(buffer.getLong(), buffer.getLong()).toString();
     }
 
     /**
@@ -377,7 +511,7 @@ public class ExtendedRandom extends Random {
      * @return the IBAN string
      */
     public String nextIBAN() {
-        return Iban.random().toFormattedString();
+        return nextIBAN(nextElement(BbanStructure.supportedCountries()).orElseThrow());
     }
 
     /**
@@ -386,11 +520,27 @@ public class ExtendedRandom extends Random {
      * @return the IBAN string
      */
     public String nextIBAN(CountryCode country) {
-        return Iban.random(country).toFormattedString();
+
+        // Same as Iban.random(), that does not accept a random generator
+        StringBuilder bban = new StringBuilder();
+        for (BbanStructureEntry entry : BbanStructure.forCountry(country).getEntries()) {
+            String characters = switch (entry.getCharacterType()) {
+                case n -> DIGITS;
+                case a -> UPPERCASE_LETTERS;
+                case c -> DIGITS + UPPERCASE_LETTERS;
+            };
+            for (int i = 0; i < entry.getLength(); i++) {
+                bban.append(characters.charAt(nextInt(characters.length())));
+            }
+        }
+
+        // Compute the check digits, and format the IBAN
+        String checkDigit = IbanUtil.calculateCheckDigit(country.name() + "00" + bban);
+        return Iban.valueOf(country.name() + checkDigit + bban).toFormattedString();
     }
 
     enum TypeSSN {        /**
-         * xxx-xx-xxx
+         * xxx-xx-xxxx
          */
         First,        /**
          * xxxxxxxxx
@@ -441,7 +591,7 @@ public class ExtendedRandom extends Random {
      */
     private String nextSSNFirstFormat() {
         return nextNumeric(3) + "-" + nextNumeric(2) + "-" +
-                nextNumeric(3);
+                nextNumeric(4);
     }
 
     public <E> Optional<E> nextElement(Collection<E> e) {
@@ -699,12 +849,16 @@ public class ExtendedRandom extends Random {
     }
 
     /**
-     * Returns a random long between start (inclusive) and end (exclusive)
+     * Returns a random long between start and end (both inclusive)
      * @param start from (inclusive)
-     * @param end to (exclusive)
+     * @param end to (inclusive)
      * @return the random long
      */
     public long nextLongInclusive(long start, long end) {
+        // Avoid the overflow of end + 1
+        if (end == Long.MAX_VALUE) {
+            return start == Long.MIN_VALUE ? nextLong() : nextLong(start - 1, end) + 1;
+        }
         return nextLong(start, end + 1);
     }
 
@@ -712,14 +866,14 @@ public class ExtendedRandom extends Random {
         double nextDouble = nextDoubl(-90., 90.);
 
         // keeping 8 decimal digits
-        return (int) (nextDouble * 100_000_000) / 100_000_000.0;
+        return (long) (nextDouble * 100_000_000) / 100_000_000.0;
     }
 
     public double nextLongitude() {
         double nextDouble = nextDoubl(-180., 180.);
 
         // keeping 8 decimal digits
-        return (int) (nextDouble * 100_000_000) / 100_000_000.0;
+        return (long) (nextDouble * 100_000_000) / 100_000_000.0;
     }
 
     public String nextLocation() {

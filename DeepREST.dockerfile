@@ -1,5 +1,5 @@
 # Stage 1: Build Java with Gradle
-FROM gradle:8.14-jdk17 AS java-builder
+FROM gradle:9.9.1-jdk25 AS java-builder
 
 WORKDIR /app
 
@@ -19,8 +19,13 @@ COPY --from=java-builder /app/build/libs/*-all.jar ./rtg.jar
 # Copy Python source from host
 COPY ./src/main/python/deeprest /app
 
-RUN apt-get update && apt-get install -y openjdk-17-jre-headless && rm -rf /var/lib/apt/lists/*
-RUN pip install --no-cache-dir -r requirements.txt
+# Java 25 runtime (Eclipse Temurin JRE, same build as the main Dockerfile)
+ENV JAVA_HOME=/opt/java/openjdk
+ENV PATH="${JAVA_HOME}/bin:${PATH}"
+COPY --from=eclipse-temurin:25-jre-jammy /opt/java/openjdk ${JAVA_HOME}
+
+# PyTorch for CPU only: the agent is too small to benefit from a GPU, whose libraries take several GB
+RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
 
 RUN chmod +x entrypoint.sh
 

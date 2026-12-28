@@ -1,0 +1,2 @@
+This is a sample file.
+It has two lines.

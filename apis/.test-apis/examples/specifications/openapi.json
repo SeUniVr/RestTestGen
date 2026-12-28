@@ -1,0 +1,714 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Examples",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080"
+    }
+  ],
+  "paths": {
+    "/parameters/{inSchema}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "inSchema",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "example": 7
+            },
+            "required": true
+          },
+          {
+            "name": "inHeader",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "example": "abc"
+            }
+          },
+          {
+            "name": "onParameter",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 1
+          },
+          {
+            "name": "onBoth",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "example": 2
+            },
+            "example": 1
+          },
+          {
+            "name": "named",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "examples": {
+              "first": {
+                "value": 3
+              },
+              "second": {
+                "value": 4
+              },
+              "referenced": {
+                "$ref": "#/components/examples/five"
+              }
+            }
+          },
+          {
+            "name": "listInSchema",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "examples": [
+                5,
+                6
+              ]
+            }
+          },
+          {
+            "name": "emptyOnParameter",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "example": 8
+            },
+            "examples": {}
+          },
+          {
+            "name": "array",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "example": [
+                9,
+                10
+              ]
+            }
+          },
+          {
+            "name": "wrongType",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "example": "none"
+            }
+          },
+          {
+            "name": "none",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "singleInArray",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "example": "abc"
+            }
+          },
+          {
+            "name": "singleNumberInArray",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "example": "5.0"
+            }
+          },
+          {
+            "name": "numbersInArray",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "example": [
+                "6.0",
+                "x",
+                "6.5"
+              ]
+            }
+          },
+          {
+            "name": "emptyInArray",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "example": ""
+            }
+          },
+          {
+            "name": "wrongInArray",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "example": "abc"
+            }
+          },
+          {
+            "name": "numericString",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "example": "7.0"
+            }
+          },
+          {
+            "name": "decimal",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "example": "7.5"
+            }
+          },
+          {
+            "name": "listInItems",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "example": [
+                  "a",
+                  "b"
+                ]
+              }
+            }
+          },
+          {
+            "name": "numbersInItems",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "example": [
+                  "1",
+                  "2.0",
+                  "x"
+                ]
+              }
+            }
+          },
+          {
+            "name": "nestedArray",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "example": [
+                  3,
+                  4
+                ]
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/single": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "example": "Leo"
+                  },
+                  "age": {
+                    "type": "integer"
+                  },
+                  "owner": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "example": {
+                "name": "Rex",
+                "age": 3,
+                "owner": {
+                  "city": "Verona"
+                },
+                "tags": [
+                  "a",
+                  "b"
+                ],
+                "unknown": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/named": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "example": "Leo"
+                  },
+                  "age": {
+                    "type": "integer"
+                  },
+                  "owner": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "examples": {
+                "first": {
+                  "value": {
+                    "name": "Rex",
+                    "age": 3
+                  }
+                },
+                "second": {
+                  "value": {
+                    "name": "Bob",
+                    "age": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/array": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "example": "Leo"
+                    },
+                    "age": {
+                      "type": "integer"
+                    },
+                    "owner": {
+                      "type": "object",
+                      "properties": {
+                        "city": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "example": [
+                {
+                  "age": 1
+                },
+                {
+                  "age": 2
+                }
+              ]
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/all-of": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "example": "Leo"
+                      },
+                      "age": {
+                        "type": "integer"
+                      },
+                      "owner": {
+                        "type": "object",
+                        "properties": {
+                          "city": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "tags": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              },
+              "example": {
+                "age": 4,
+                "code": "x"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/wrong": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "example": "Leo"
+                  },
+                  "age": {
+                    "type": "integer"
+                  },
+                  "owner": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "example": "{\"age\": 3}"
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/combined": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "all": {
+                    "allOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "first": {
+                            "type": "string"
+                          },
+                          "common": {
+                            "type": "string",
+                            "example": "one"
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "second": {
+                            "type": "integer"
+                          },
+                          "common": {
+                            "type": "string",
+                            "example": "two"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "onAll": {
+                    "allOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "third": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    ],
+                    "example": {
+                      "third": "own"
+                    }
+                  },
+                  "simple": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      }
+                    ]
+                  },
+                  "text": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      }
+                    ]
+                  },
+                  "cast": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
+                  },
+                  "enum": {
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "a",
+                          "b"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "c"
+                        ]
+                      }
+                    ]
+                  },
+                  "animal": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "meow": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "bark": {
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "unknown": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "meow": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "bark": {
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "lists": {
+                    "oneOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "example": {
+                "all": {
+                  "first": "x",
+                  "second": 2,
+                  "common": "three"
+                },
+                "simple": 5,
+                "text": "5",
+                "cast": "8.0",
+                "enum": "c",
+                "animal": {
+                  "bark": 1,
+                  "kind": "k"
+                },
+                "unknown": {
+                  "swim": true,
+                  "kind": "k"
+                },
+                "lists": [
+                  1,
+                  2
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "examples": {
+      "five": {
+        "value": 5
+      }
+    }
+  }
+}

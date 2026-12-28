@@ -27,11 +27,11 @@ public class ExperienceNominalTestingStrategy extends Strategy {
 
         // According to the order provided by the graph, execute the nominal fuzzer
         OperationsSorter sorter = new GraphBasedOperationsSorter();
-        while (!sorter.isEmpty()) {
+        while (!sorter.isEmpty() && !isTimeOver()) {
             Operation operationToTest = sorter.getFirst();
             logger.debug("Testing operation " + operationToTest);
 
-            for (int i = 0; i < 50; i++) {
+            for (int i = 0; i < 50 && !isTimeOver(); i++) {
                 ExperienceFuzzer experienceFuzzer = new ExperienceFuzzer(operationToTest);
                 List<TestSequence> nominalSequences = experienceFuzzer.generateTestSequences(1);
 

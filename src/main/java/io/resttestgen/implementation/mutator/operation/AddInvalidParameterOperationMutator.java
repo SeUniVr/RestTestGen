@@ -61,7 +61,7 @@ public class AddInvalidParameterOperationMutator extends OperationMutator {
 
     private List<LeafParameter> findAddableAndMutableParameters(Operation operation) {
         return operation.getLeaves().stream()
-                .filter(l -> !l.hasValue()) // Keep parameters without a value
+                .filter(l -> !l.hasValue() && !l.isExcludedFromRequests()) // Keep sendable parameters without a value
                 .filter(parameterMutator::isParameterMutable)
                 .collect(Collectors.toList());
     }

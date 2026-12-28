@@ -23,7 +23,7 @@ public class MinimumRule extends Rule {
     private final double minimum;
 
     public MinimumRule(ParameterName parameterName, double minimum) {
-        super(RuleType.MAXIMUM, parameterName);
+        super(RuleType.MINIMUM, parameterName);
         this.minimum = minimum;
     }
 
@@ -112,18 +112,24 @@ public class MinimumRule extends Rule {
     @Override
     protected Set<Rule> performFineValidationRoutine(TestSequence sequence, Set<Rule> removedRules) {
         TestSequence clonedSequence = sequence.deepClone().reset();
-        Operation operation = sequence.getFirst().getFuzzedOperation();
+        Operation operation = clonedSequence.getFirst().getFuzzedOperation();
         List<Parameter> parameters = getParametersInOperation(operation);
         if (parameters.isEmpty()) {
             return Set.of();
         }
 
         Parameter parameter = parameters.get(0);
+
+        // No string or array can have less than 0 elements
+        if (!(parameter instanceof NumberParameter) && minimum < 1) {
+            return Set.of();
+        }
+
         if (parameter instanceof NumberParameter) {
             NumberParameter asNumber = (NumberParameter) parameter;
-            asNumber.setValueManually(minimum - 1);
+            setNumber(asNumber, minimum - 1);
             if (playSequence(clonedSequence).isPass()) {
-                Number inferredMinimum = DomainExplorer.getMinimumFromDomainExploration(asNumber, minimum, sequence);
+                Number inferredMinimum = DomainExplorer.getMinimumFromDomainExploration(asNumber, minimum, clonedSequence);
                 if (inferredMinimum == null) {
                     return Set.of();
                 }
@@ -131,7 +137,7 @@ public class MinimumRule extends Rule {
                 return Set.of(new MinimumRule(parameter.getName(), inferredMinimum.doubleValue()));
             }
 
-            asNumber.setValueManually(minimum);
+            setNumber(asNumber, minimum);
             if (playSequence(clonedSequence).isPass()) {
                 return Set.of(this);
             }
@@ -139,26 +145,24 @@ public class MinimumRule extends Rule {
             StringParameter asString = (StringParameter) parameter;
             ExtendedRandom random = Environment.getInstance().getRandom();
 
-            asString.setValueManually(random.nextString((int) minimum - 1));
+            asString.setValueManually(random.nextString((int) minimum - 1, (int) minimum - 1));
             if (playSequence(clonedSequence).isPass()) {
                 return Set.of();
             }
 
-            asString.setValueManually(random.nextString((int) minimum));
+            asString.setValueManually(random.nextString((int) minimum, (int) minimum));
             if (playSequence(clonedSequence).isPass()) {
                 return Set.of(this);
             }
         } else if (parameter instanceof ArrayParameter) {
             ArrayParameter asArray = (ArrayParameter) parameter;
-            asArray.clearElements();
-            asArray.addReferenceElements((int) minimum - 1);
+            setElements(asArray, (int) minimum - 1);
 
             if (playSequence(clonedSequence).isPass()) {
                 return Set.of();
             }
 
-            asArray.clearElements();
-            asArray.addReferenceElements((int) minimum);
+            setElements(asArray, (int) minimum);
             if (playSequence(clonedSequence).isPass()) {
                 return Set.of(this);
             }

@@ -1,0 +1,153 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "Path, query and header parameters with combined schemas",
+    "version": "1.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080"
+    }
+  ],
+  "paths": {
+    "/workflows/{workflowId}": {
+      "get": {
+        "operationId": "getWorkflow",
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "main",
+                    "test"
+                  ]
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "name": "logType",
+            "in": "query",
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/LogType"
+                }
+              ],
+              "nullable": true
+            },
+            "required": true,
+            "description": "The type of the logs"
+          },
+          {
+            "name": "tags",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "a",
+                      "b"
+                    ]
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "all"
+                  ]
+                }
+              ]
+            },
+            "required": true,
+            "explode": false
+          },
+          {
+            "name": "X-Level",
+            "in": "header",
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "high"
+                  ]
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "name": "optional",
+            "in": "query",
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          {
+            "name": "conflict",
+            "in": "query",
+            "schema": {
+              "allOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "a": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "OK"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "LogType": {
+        "type": "string",
+        "enum": [
+          "created",
+          "deleted"
+        ]
+      }
+    }
+  }
+}

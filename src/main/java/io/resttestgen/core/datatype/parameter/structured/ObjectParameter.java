@@ -5,9 +5,11 @@ import com.google.gson.internal.LinkedTreeMap;
 import io.resttestgen.core.datatype.ParameterName;
 import io.resttestgen.core.datatype.parameter.Parameter;
 import io.resttestgen.core.datatype.parameter.ParameterFactory;
+import io.resttestgen.core.datatype.parameter.ParameterUtils;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterLocation;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterStyle;
 import io.resttestgen.core.datatype.parameter.attributes.ParameterType;
+import io.resttestgen.core.datatype.parameter.combined.CombinedSchemaParameter;
 import io.resttestgen.core.datatype.parameter.leaves.LeafParameter;
 import io.resttestgen.core.datatype.parameter.visitor.Visitor;
 import io.resttestgen.core.openapi.EditReadOnlyOperationException;
@@ -79,12 +81,6 @@ public class ObjectParameter extends StructuredParameter {
     public ObjectParameter() { super(); type = ParameterType.OBJECT; }
 
     @Override
-    public void setLocation(ParameterLocation location) {
-        super.setLocation(location);
-        properties.forEach(p -> p.setLocation(location));
-    }
-
-    @Override
     public Collection<Parameter> getChildren() {
         return Set.copyOf(properties);
     }
@@ -104,7 +100,7 @@ public class ObjectParameter extends StructuredParameter {
                 return properties.add(child);
             }
 
-            Parameter merged = match.merge(child);
+            Parameter merged = ParameterUtils.merge(match, child);
             merged.setParent(this);
             if (!properties.remove(match)) {
                 return false;
@@ -133,7 +129,13 @@ public class ObjectParameter extends StructuredParameter {
             Parameter p =
                     ParameterFactory.getParameter(jsonObject.get(entryName), entryName);
             if (p != null) {
-                addChild(p);
+                try {
+                    addChild(p);
+                } catch (IllegalArgumentException e) {
+
+                    // Names are trimmed, so those that only differ in spaces are the same. The first property is kept
+                    logger.warn("Property '{}' ignored, since another one has the same name and a different type.", entryName);
+                }
             }
         }
     }
@@ -154,6 +156,7 @@ public class ObjectParameter extends StructuredParameter {
         ObjectParameter merged = new ObjectParameter(this);
 
         merged.mergeProperties(objectParameter.getChildren());
+        merged.mergeCommonConstraints(objectParameter);
         return merged;
     }
 
@@ -173,7 +176,7 @@ public class ObjectParameter extends StructuredParameter {
                         .filter(param -> param.getName().equals(child.getName()))
                         .findFirst()
                         .get();
-                Parameter merged = child.merge(otherMatch);
+                Parameter merged = ParameterUtils.merge(child, otherMatch);
                 removeChild(child);
                 addChild(merged);
             }
@@ -194,14 +197,7 @@ public class ObjectParameter extends StructuredParameter {
 
     @Override
     public String getJsonString() {
-        StringBuilder stringBuilder = new StringBuilder();
-
-        // If the object is inside an array, no heading is printed
-        if (getParent() instanceof ArrayParameter) {
-            stringBuilder.append("{");
-        } else {
-            stringBuilder.append(getJsonHeading()).append("{");
-        }
+        StringBuilder stringBuilder = new StringBuilder(getJsonHeading() + "{");
         properties.forEach(p -> stringBuilder.append(p.getJsonString()).append(", "));
         int index = stringBuilder.lastIndexOf(",");
         return stringBuilder.substring(0, index > 0 ? index : stringBuilder.length()) + "}";
@@ -242,6 +238,11 @@ public class ObjectParameter extends StructuredParameter {
     }
 
     // TODO: create function to remove from a StringBuilder last matching chars? Maybe in a Helper class
+    private String joinProperties(String separator) {
+        return properties.stream().map(p -> p.getName() + separator + p.getValueAsFormattedString(ParameterStyle.SIMPLE))
+                .collect(Collectors.joining(separator));
+    }
+
     public String getValueAsFormattedString (ParameterStyle style, boolean explode) {
         logger.warn("Format for deep nested object is not defined in the reference RFC. Use this method only for " +
                 "RFC defined behaviors.");
@@ -345,30 +346,12 @@ public class ObjectParameter extends StructuredParameter {
                 return stringBuilder.toString();
 
             case SPACE_DELIMITED:
-                // R%20100%20G%20200%20B%20150
-                properties.forEach(p -> {
-                    stringBuilder.append(p.getName().toString());
-                    stringBuilder.append("%20");
-                    stringBuilder.append(p.getValueAsFormattedString(ParameterStyle.SIMPLE));
-                    stringBuilder.append("%20");
-                });
-                if (stringBuilder.charAt(stringBuilder.length() - 1) == '0') {
-                    return stringBuilder.substring(0, stringBuilder.length() - 3);
-                }
-                return stringBuilder.toString();
+                // color=R%20100%20G%20200%20B%20150
+                return getName() + "=" + joinProperties("%20");
 
             case PIPE_DELIMITED:
-                // R|100|G|200|B|150
-                properties.forEach(p -> {
-                    stringBuilder.append(p.getName().toString());
-                    stringBuilder.append("|");
-                    stringBuilder.append(p.getValueAsFormattedString(ParameterStyle.SIMPLE));
-                    stringBuilder.append("|");
-                });
-                if (stringBuilder.charAt(stringBuilder.length() - 1) == '|') {
-                    stringBuilder.deleteCharAt(stringBuilder.length() - 1);
-                }
-                return stringBuilder.toString();
+                // color=R|100|G|200|B|150
+                return getName() + "=" + joinProperties("|");
 
             case DEEP_OBJECT:
                 // color[R]=100&color[G]=200&color[B]=150
@@ -425,6 +408,9 @@ public class ObjectParameter extends StructuredParameter {
         this.properties.stream().filter(
                 p -> LeafParameter.class.isAssignableFrom(p.getClass()) && p.getValue() == null
         ).forEach(newProperties::remove);
+
+        // Remove combined schemas that were not resolved
+        newProperties.removeIf(p -> p instanceof CombinedSchemaParameter && !p.hasValue());
 
         this.properties.stream().filter(
                 p -> StructuredParameter.class.isAssignableFrom(p.getClass())
@@ -530,17 +516,19 @@ public class ObjectParameter extends StructuredParameter {
         int start = jsonPath.indexOf("[");
         int end = jsonPath.indexOf("]");
 
-        if (start >= 0 && end >= 0) {
+        // Names in quotes can contain square brackets
+        if (start >= 0 && jsonPath.startsWith("'", start + 1)) {
+            end = jsonPath.indexOf("']", start + 2) + 1;
+        }
+
+        if (start >= 0 && end > start + 1) {
             if ((jsonPath.charAt(start + 1) == '\'' || jsonPath.charAt(start + 1) == '"') &&
                     (jsonPath.charAt(end - 1) == '\'' || jsonPath.charAt(end - 1) == '"')) {
                 String propertyName = jsonPath.substring(start + 2, end - 1);
                 for (Parameter property : properties) {
                     if (property.getName().toString().equals(propertyName)) {
-                        if (property instanceof ArrayParameter) {
-                            return property.getParameterFromJsonPath(jsonPath.substring(end + 1));
-                        } else {
-                            return property.getParameterFromJsonPath(jsonPath);
-                        }
+                        return end + 1 == jsonPath.length() ? property :
+                                property.getParameterFromJsonPath(jsonPath.substring(end + 1));
                     }
                 }
                 return null;

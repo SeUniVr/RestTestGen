@@ -7,14 +7,18 @@ import io.resttestgen.core.helper.ExtendedRandom;
 import io.resttestgen.core.testing.parametervalueprovider.ParameterValueProvider;
 import kotlin.Pair;
 
+import java.util.EnumSet;
+import java.util.Set;
+
 /**
  * Generates a random value for the given parameter in a narrower bound. For examples, numbers are not picked from the
  * range (-MAX, +MAX), but rather from something narrower like (0, 120).
  */
 public class NarrowRandomParameterValueProvider extends ParameterValueProvider {
 
-    private static final ExtendedRandom random = Environment.getInstance().getRandom();
-
+    private static final Set<ParameterTypeFormat> INTEGER_FORMATS = EnumSet.of(ParameterTypeFormat.INT8,
+            ParameterTypeFormat.INT16, ParameterTypeFormat.INT32, ParameterTypeFormat.INT64, ParameterTypeFormat.UINT8,
+            ParameterTypeFormat.UINT16, ParameterTypeFormat.UINT32, ParameterTypeFormat.UINT64);
     private static final double NUMBER_LOWER_BOUND = -10.0;
     private static final double NUMBER_UPPER_BOUND = 150.0;
 
@@ -39,18 +43,26 @@ public class NarrowRandomParameterValueProvider extends ParameterValueProvider {
         // Get the actual format, or infer it
         ParameterTypeFormat format = parameter.getOrInferFormat();
 
-        // User restrictive values, unless defined min and max are more restrictive
-        Double min = parameter.getMinimum() == null ? NUMBER_LOWER_BOUND : Math.max(NUMBER_LOWER_BOUND, parameter.getMinimum());
-        Double max = parameter.getMaximum() == null ? NUMBER_UPPER_BOUND : Math.min(NUMBER_UPPER_BOUND, parameter.getMaximum());
+        // Use the defined bounds, or those of the integer formats
+        boolean isIntegerFormat = INTEGER_FORMATS.contains(parameter.getFormat());
+        Double minimum = parameter.getMinimum() != null || !isIntegerFormat ?
+                parameter.getMinimum() : Double.valueOf(parameter.getMinimumRepresentableValue());
+        Double maximum = parameter.getMaximum() != null || !isIntegerFormat ?
+                parameter.getMaximum() : Double.valueOf(parameter.getMaximumRepresentableValue());
 
-        // If min is not less than max, reset one of the two variables randomly
-        if (min > max) {
-            if (random.nextBoolean()) {
-                min = NUMBER_LOWER_BOUND;
-            } else {
-                max = NUMBER_UPPER_BOUND;
-            }
+        // If the ranges do not overlap, shift the narrow one next to the defined bound
+        double shift = 0;
+        if (minimum != null && minimum >= NUMBER_UPPER_BOUND) {
+            shift = minimum - NUMBER_LOWER_BOUND;
+        } else if (maximum != null && maximum <= NUMBER_LOWER_BOUND) {
+            shift = maximum - NUMBER_UPPER_BOUND;
         }
+        double lowerBound = NUMBER_LOWER_BOUND + shift;
+        double upperBound = NUMBER_UPPER_BOUND + shift;
+
+        // Use restrictive values, unless defined min and max are more restrictive
+        double min = minimum == null ? lowerBound : Math.max(lowerBound, minimum);
+        double max = maximum == null ? upperBound : Math.min(upperBound, maximum);
 
         // If the parameter is a double
         if (format == ParameterTypeFormat.DOUBLE) {
@@ -60,7 +72,7 @@ public class NarrowRandomParameterValueProvider extends ParameterValueProvider {
             max = parameter.isExclusiveMaximum() ? max - Double.MIN_VALUE : max;
 
             // Generate and return the value
-            return random.nextDoubl(min, max);
+            return random().nextDoubl(min, Math.max(min, max));
         }
 
         // If the parameter is a float
@@ -70,36 +82,31 @@ public class NarrowRandomParameterValueProvider extends ParameterValueProvider {
             min = parameter.isExclusiveMinimum() ? min + Float.MIN_VALUE : min;
             max = parameter.isExclusiveMaximum() ? max - Float.MIN_VALUE : max;
 
-            // Restrict the boundaries
-            min = Math.max((float) NUMBER_LOWER_BOUND, min);
-            max = Math.min((float) NUMBER_UPPER_BOUND, max);
+            double value = random().nextDoubl(min, Math.max(min, max));
 
-            Double value = random.nextDoubl(min, max);
-
-            // Cut decimal digits with 50% probability
-            if (random.nextBoolean()) {
-                int decimalDigits = random.nextLength(0, 5);
-                value = Math.floor(value * Math.pow(10, decimalDigits)) / Math.pow(10, decimalDigits);
+            // Cut decimal digits with 50% probability, unless the cut value is out of the bounds
+            if (random().nextBoolean()) {
+                int decimalDigits = random().nextLength(0, 5);
+                double cutValue = Math.floor(value * Math.pow(10, decimalDigits)) / Math.pow(10, decimalDigits);
+                if (cutValue >= min && cutValue <= max) {
+                    value = cutValue;
+                }
             }
 
-            return value.floatValue();
+            return (float) value;
         }
 
         // If the parameter is an integer or long
         else {
 
-            // Is the parameter a long or an integer?
-            boolean isLong = format == ParameterTypeFormat.INT64 || format == ParameterTypeFormat.UINT64;
-
-            // Exclude values if minimum or maximum are exclusive
-            min = parameter.isExclusiveMinimum() ? min + 1 : min;
-            max = parameter.isExclusiveMaximum() ? max - 1 : max;
-
-            if (isLong) {
-                return random.nextLong(min.longValue(), max.longValue());
-            } else {
-                return random.nextInt(min.intValue(), max.intValue());
-            }
+            return RandomParameterValueProvider.generateCompliantInteger(parameter, format, min, max);
         }
+    }
+
+    /**
+     * Not stored in a field, because the environment can be set up again after this class is loaded.
+     */
+    private static ExtendedRandom random() {
+        return Environment.getInstance().getRandom();
     }
 }

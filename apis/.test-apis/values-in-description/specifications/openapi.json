@@ -1,0 +1,108 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "Values in the description of parameters",
+    "version": "1.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080"
+    }
+  ],
+  "paths": {
+    "/items": {
+      "get": {
+        "operationId": "getItems",
+        "parameters": [
+          {
+            "name": "singleQuotes",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The order: 'asc' or 'desc'"
+          },
+          {
+            "name": "doubleQuotes",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The order: \"asc\" or \"desc\""
+          },
+          {
+            "name": "backticks",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The order: `asc` or `desc`."
+          },
+          {
+            "name": "mixed",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Either `first` or 'second'"
+          },
+          {
+            "name": "unclosed",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "A value after a ` that is never closed"
+          },
+          {
+            "name": "noValues",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The name of the item"
+          },
+          {
+            "name": "noDescription",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "wordsInInteger",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "The `number` returned by `GET /items`"
+          },
+          {
+            "name": "numbersInInteger",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "The size: `10`, `20` or `all`"
+          },
+          {
+            "name": "wordsInBoolean",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Use it with `sort`"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "OK"
+          }
+        }
+      }
+    }
+  }
+}

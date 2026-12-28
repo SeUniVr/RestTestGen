@@ -1,297 +1,120 @@
 package io.resttestgen.core.openapi;
 
-import com.google.gson.Gson;
 import io.resttestgen.boot.ApiUnderTest;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Disabled;
+import io.resttestgen.core.datatype.parameter.Parameter;
+import io.resttestgen.core.datatype.parameter.attributes.ParameterType;
+import io.resttestgen.core.datatype.parameter.leaves.StringParameter;
+import io.resttestgen.core.datatype.parameter.structured.ArrayParameter;
+import io.resttestgen.core.datatype.parameter.structured.ObjectParameter;
 import org.junit.jupiter.api.Test;
-import java.io.*;
-import java.lang.reflect.InvocationTargetException;
-import java.nio.file.Files;
-import java.nio.file.Paths;
-import java.util.LinkedList;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Specifications with references are parsed as the same specifications in which the references are already replaced by
+ * the components.
+ */
 public class TestRefSolver {
 
-    private static final Logger logger = LogManager.getLogger(TestRefSolver.class);
+    private static final String RESOURCES = "../../../../src/test/resources/specifications/";
+    private static final String TEST_APIS = "../../";
 
-    @BeforeAll
-    public static void setNormalizer() {
-        Helper.setNormalizer();
+    @Test
+    public void testReferences() throws IOException {
+        for (String name : List.of("safeRef", "nested_array_ref", "itemsRef", "requestBodiesRef", "parametersRef",
+                "responseRef", "nestedObjectsAndItems", "combined_schemas_ref", "deep_ref", "petstore_vuln",
+                "authentiq", "aem", "awsMigrationHub", "type_inference")) {
+            assertSolved(RESOURCES + name + ".json", RESOURCES + "solved/" + name + "_solved.json");
+        }
     }
 
-    @Disabled("Enable after parser is implemented")
+    /**
+     * Parameters of a path are added to its operations, that can redefine them.
+     */
     @Test
-    public void testRefSolverRecursion() throws IOException, NoSuchFieldException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-        /*logger.info("Test specification ref resolution for recursive schema.");
-        OpenApiParser openAPIParser = new OpenApiParser(ApiUnderTest.loadTestApiFromFile("recursive-ref"));
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        openAPIParser.expandRefs(new LinkedList<>(), Helper.getParserMap(openAPIParser));
-
-        File solvedSpecification = new File("apis/.test-apis/recursive-ref/specifications/solved.json");
-
-        Map<String, Object> parsed = Helper.getParserMap(openAPIParser);
-        Map<String, Object> paths = (Map<String, Object>) parsed.get("paths");
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-        Map<String, Object> rightPaths = (Map<String, Object>) rightMap.get("paths");
-
-        assertEquals(rightPaths, paths);*/
+    public void testParametersOfPaths() throws IOException {
+        assertSolved(TEST_APIS + "common-parameters/specifications/openapi.json",
+                TEST_APIS + "common-parameters/specifications/normalized.json");
     }
 
-    @Disabled("Enable after parser is implemented")
     @Test
-    public void testRefSolverSafe() throws IOException, NoSuchFieldException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-        /*logger.info("Test specification ref resolution (easy).");
-        File specification = new File("build/resources/test/specifications/safeRef.json");
-        OpenApiParser openAPIParser = new OpenApiParser(Paths.get(specification.getAbsolutePath()));
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        openAPIParser.expandOpenApiRefs();
-
-        File solvedSpecification = new File("build/resources/test/specifications/solved/safeRef_solved.json");
-
-        Map<String, Object> parsed = Helper.getParserMap (openAPIParser);
-        //Helper.writeJSON("testResults/specifications/solved/ref_solved.json", parsed);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(parsed, rightMap);*/
+    public void testRecursiveReferences() throws IOException {
+        OpenApi openApi = OpenApiParser.parse(load("openapi.json"));
+        assertEquals(1, openApi.getOperations().size());
     }
 
-    @Disabled("Enable after parser is implemented")
+    /**
+     * A property can be named $ref: it is a schema, while references are strings.
+     */
     @Test
-    public void testRefSolverArray() throws IOException, NoSuchFieldException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-        /*logger.info("Test specification ref resolution schemas defining arrays");
-        File specification = new File("build/resources/test/specifications/nested_array_ref.json");
-        OpenApiParser openAPIParser = new OpenApiParser(Paths.get(specification.getAbsolutePath()));
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        openAPIParser.expandOpenApiRefs();
+    public void testPropertyNamedRef() throws IOException {
+        Operation operation = OpenApiParser.parse(ApiUnderTest.loadTestApiFromFile("ref-property")).getOperations().iterator().next();
+        for (Parameter body : List.of(operation.getRequestBody(), operation.getOutputParameters().get("200"))) {
+            Parameter link = getProperty(body, "$ref");
+            assertEquals("Link", link.getSchemaName());
+            assertTrue(link.isRequired());
+            assertEquals(20, ((StringParameter) link).getMaxLength());
 
+            Parameter member = ((ArrayParameter) getProperty(body, "members")).getReferenceElement();
+            assertEquals(ParameterType.INTEGER, getProperty(member, "$ref").getType());
+            assertEquals(ParameterType.STRING, getProperty(member, "name").getType());
 
-        File solvedSpecification = new File("build/resources/test/specifications/solved/nested_array_ref_solved.json");
-        Map<String, Object> parsed = Helper.getParserMap (openAPIParser);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(rightMap, parsed);*/
+            // References that are neither strings nor schemas are ignored
+            assertEquals(ParameterType.STRING, getProperty(body, "invalid").getType());
+        }
     }
 
-    @Disabled("Enable after parser is implemented")
-    @Test
-    public void testRefSolverItems() throws IOException, NoSuchFieldException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-        /*logger.info("Test specification ref resolution for items");
-        File specification = new File("build/resources/test/specifications/itemsRef.json");
-        OpenApiParser openAPIParser = new OpenApiParser(Paths.get(specification.getAbsolutePath()));
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        openAPIParser.expandOpenApiRefs();
-
-        File solvedSpecification = new File("build/resources/test/specifications/solved/itemsRef_solved.json");
-
-        Map<String, Object> parsed = Helper.getParserMap (openAPIParser);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(rightMap, parsed);*/
+    private static Parameter getProperty(Parameter object, String name) {
+        return ((ObjectParameter) object).getProperties().stream()
+                .filter(p -> p.getName().toString().equals(name)).findFirst().orElseThrow();
     }
 
-    @Disabled("Enable after parser is implemented")
-    @Test
-    public void testRefSolverRequestBodies() throws IOException, NoSuchFieldException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-        /*logger.info("Test specification ref resolution for request bodies");
-        File specification = new File("build/resources/test/specifications/requestBodiesRef.json");
-        OpenApiParser openAPIParser = new OpenApiParser(Paths.get(specification.getAbsolutePath()));
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        openAPIParser.expandOpenApiRefs();
-
-        File solvedSpecification = new File("build/resources/test/specifications/solved/requestBodiesRef_solved.json");
-
-        Map<String, Object> parsed = Helper.getParserMap (openAPIParser);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(rightMap, parsed);*/
+    private static void assertSolved(String specification, String solvedSpecification) throws IOException {
+        Object expected = parse(solvedSpecification);
+        assertFalse(((Map<?, ?>) expected).isEmpty());
+        assertEquals(expected, parse(specification), specification);
     }
 
-    @Disabled("Enable after parser is implemented")
-    @Test
-    public void testRefSolverParameters() throws IOException, NoSuchFieldException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-        /*logger.info("Test specification ref resolution for parameters");
-        File specification = new File("build/resources/test/specifications/parametersRef.json");
-        OpenApiParser openAPIParser = new OpenApiParser(Paths.get(specification.getAbsolutePath()));
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        openAPIParser.expandOpenApiRefs();
-
-        File solvedSpecification = new File("build/resources/test/specifications/solved/parametersRef_solved.json");
-
-        Map<String, Object> parsed = Helper.getParserMap (openAPIParser);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(parsed, rightMap);*/
+    /**
+     * @return the parsed paths, without the names of the components and the default values, that solved specifications
+     * do not always have, and with sorted parameters.
+     */
+    private static Object parse(String specification) throws IOException {
+        OpenApiParser.parse(load(specification));
+        return normalize(OpenApiParser.getOpenApiMap().get("paths"));
     }
 
-    @Disabled("Enable after parser is implemented")
-    @Test
-    public void testRefSolverResponse() throws IOException, NoSuchFieldException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-        /*logger.info("Test specification ref resolution for responses");
-        File specification = new File("build/resources/test/specifications/responseRef.json");
-        OpenApiParser openAPIParser = new OpenApiParser(Paths.get(specification.getAbsolutePath()));
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        openAPIParser.expandOpenApiRefs();
-
-        File solvedSpecification = new File("build/resources/test/specifications/solved/responseRef_solved.json");
-
-        Map<String, Object> parsed = Helper.getParserMap (openAPIParser);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(parsed, rightMap);*/
+    private static ApiUnderTest load(String specification) throws IOException {
+        ApiUnderTest api = ApiUnderTest.loadTestApiFromFile("recursive-ref");
+        api.setSpecificationFileName(specification);
+        return api;
     }
 
-    @Disabled("Enable after parser is implemented")
-    @Test
-    public void testRefSolverNested() throws IOException, NoSuchFieldException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-        /*logger.info("Test specification ref resolution for responses");
-        File specification = new File("build/resources/test/specifications/nestedObjectsAndItems.json");
-        OpenApiParser openAPIParser = new OpenApiParser(Paths.get(specification.getAbsolutePath()));
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        openAPIParser.expandOpenApiRefs();
-
-        File solvedSpecification = new File("build/resources/test/specifications/solved/nestedObjectsAndItems_solved.json");
-
-        Map<String, Object> parsed = Helper.getParserMap (openAPIParser);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(parsed, rightMap);*/
-    }
-
-    @Disabled("Enable after parser is implemented")
-    @Test
-    public void testRefSolverCombined() throws IOException, NoSuchFieldException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-        /*logger.info("Test specification ref resolution for combined schemas (oneOf, anyOf, allOf, not)");
-        File specification = new File("build/resources/test/specifications/combined_schemas_ref.json");
-        OpenApiParser openAPIParser = new OpenApiParser(Paths.get(specification.getAbsolutePath()));
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        openAPIParser.expandOpenApiRefs();
-
-
-        File solvedSpecification = new File("build/resources/test/specifications/solved/combined_schemas_ref_solved.json");
-        Map<String, Object> parsed = Helper.getParserMap (openAPIParser);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(parsed, rightMap);*/
-    }
-
-    @Disabled("Enable after parser is implemented")
-    @Test
-    public void testRefSolverDeep() throws IOException, NoSuchFieldException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-        /*logger.info("Test specification ref resolution for combined schemas (oneOf, anyOf, allOf, not)");
-        File specification = new File("build/resources/test/specifications/deep_ref.json");
-        OpenApiParser openAPIParser = new OpenApiParser(Paths.get(specification.getAbsolutePath()));
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        openAPIParser.expandOpenApiRefs();
-
-
-        File solvedSpecification = new File("build/resources/test/specifications/solved/deep_ref_solved.json");
-        Map<String, Object> parsed = Helper.getParserMap (openAPIParser);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(parsed, rightMap);*/
-    }
-
-    @Disabled("Enable after parser is implemented")
-    @Test
-    public void testRefSolverPet() throws IOException, NoSuchFieldException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-        /*logger.info("Test specification ref resolution for petstore");
-        File specification = new File("build/resources/test/specifications/petstore_vuln.json");
-        OpenApiParser openAPIParser = new OpenApiParser(Paths.get(specification.getAbsolutePath()));
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        openAPIParser.expandOpenApiRefs();
-
-
-        File solvedSpecification = new File("build/resources/test/specifications/solved/petstore_vuln_solved.json");
-
-        Map<String, Object> parsed = Helper.getParserMap (openAPIParser);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(parsed, rightMap);*/
-    }
-
-    @Disabled("Enable after parser is implemented")
-    @Test
-    public void testRefSolverAuthentiq() throws IOException, NoSuchFieldException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-        /*logger.info("Test specification ref resolution for autentiq");
-        File specification = new File("build/resources/test/specifications/authentiq.json");
-        OpenApiParser openAPIParser = new OpenApiParser(Paths.get(specification.getAbsolutePath()));
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        openAPIParser.expandOpenApiRefs();
-
-        File solvedSpecification = new File("build/resources/test/specifications/solved/authentiq_solved.json");
-
-        Map<String, Object> parsed = Helper.getParserMap (openAPIParser);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(parsed, rightMap);*/
-    }
-
-    @Disabled("Enable after parser is implemented")
-    @Test
-    public void testRefSolverAEM() throws IOException, NoSuchFieldException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-        /*logger.info("Test specification ref resolution for AEM");
-        File specification = new File("build/resources/test/specifications/aem.json");
-        OpenApiParser openAPIParser = new OpenApiParser(Paths.get(specification.getAbsolutePath()));
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        openAPIParser.expandOpenApiRefs();
-
-        File solvedSpecification = new File("build/resources/test/specifications/solved/aem_solved.json");
-
-        Map<String, Object> parsed = Helper.getParserMap (openAPIParser);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(parsed, rightMap);*/
-    }
-
-    @Disabled("Enable after parser is implemented")
-    @Test
-    public void testRefSolverAWSMigrationHub() throws IOException, NoSuchFieldException, IllegalAccessException, InvocationTargetException, NoSuchMethodException {
-        /*logger.info("Test specification ref resolution for AWS Migration Hub");
-        File specification = new File("build/resources/test/specifications/awsMigrationHub.json");
-        OpenApiParser openAPIParser = new OpenApiParser(Paths.get(specification.getAbsolutePath()));
-        Helper.invokeParserMethod(openAPIParser, "addSchemasNames");
-        openAPIParser.expandOpenApiRefs();
-
-        File solvedSpecification = new File("build/resources/test/specifications/solved/awsMigrationHub_solved.json");
-
-        Map<String, Object> parsed = Helper.getParserMap (openAPIParser);
-        //Helper.writeJSON("testResults/specifications/solved/ref_solved.json", parsed);
-        Gson gson = new Gson();
-        Reader reader = Files.newBufferedReader(Paths.get(solvedSpecification.getAbsolutePath()));
-        Map<String, Object> rightMap = gson.fromJson(reader, Map.class);
-
-        assertEquals(parsed, rightMap);*/
+    private static Object normalize(Object o) {
+        if (o instanceof Map) {
+            Map<Object, Object> map = new LinkedHashMap<>();
+            ((Map<?, ?>) o).forEach((key, value) -> {
+                boolean isName = List.of("x-componentRef", "x-componentName", "x-schemaName").contains(key);
+                if (!isName && !(key.equals("required") && Boolean.FALSE.equals(value))) {
+                    map.put(key, normalize(value));
+                }
+            });
+            return map;
+        } else if (o instanceof List) {
+            List<Object> list = ((List<?>) o).stream().map(TestRefSolver::normalize).collect(Collectors.toCollection(ArrayList::new));
+            if (list.stream().allMatch(e -> e instanceof Map && ((Map<?, ?>) e).containsKey("in"))) {
+                list.sort(Comparator.comparing(Object::toString));
+            }
+            return list;
+        }
+        return o;
     }
 }

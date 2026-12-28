@@ -8,6 +8,7 @@ import io.resttestgen.core.datatype.parameter.ParameterUtils;
 import io.resttestgen.core.datatype.parameter.structured.ArrayParameter;
 import io.resttestgen.core.datatype.parameter.leaves.LeafParameter;
 import io.resttestgen.core.datatype.parameter.structured.ObjectParameter;
+import io.resttestgen.core.helper.ObjectHelper;
 import io.resttestgen.core.openapi.Operation;
 import io.resttestgen.core.testing.Oracle;
 import io.resttestgen.core.testing.TestInteraction;
@@ -55,13 +56,8 @@ public class MassAssignmentOracle extends Oracle {
 
                 Optional<LeafParameter> readParameter = getCorrespondingOutputParameter(testSequence,
                         testSequence.indexOf(interaction), injectedParameter.get());
-                if (readParameter.isPresent()) {
-                    String injParVal = injectedParameter.get().getConcreteValue().toString();
-                    String readParVal = readParameter.get().getConcreteValue().toString();
-
-                    if (injParVal.equals(readParVal)) {
-                        sameValueCount++;
-                    }
+                if (readParameter.isPresent() && haveSameValue(injectedParameter.get(), readParameter.get())) {
+                    sameValueCount++;
                 }
 
             }
@@ -77,6 +73,15 @@ public class MassAssignmentOracle extends Oracle {
 
         testSequence.addTestResult(this, testResult);
         return testResult;
+    }
+
+    /**
+     * Numbers are compared without the decimals of whole doubles. Null values are never the same.
+     */
+    private boolean haveSameValue(LeafParameter injected, LeafParameter read) {
+        return injected.getConcreteValue() != null && read.getConcreteValue() != null &&
+                ObjectHelper.toStringWithoutDecimals(injected.getConcreteValue())
+                        .equals(ObjectHelper.toStringWithoutDecimals(read.getConcreteValue()));
     }
 
     /**
@@ -125,6 +130,11 @@ public class MassAssignmentOracle extends Oracle {
 
         Optional<LeafParameter> candidateLeaf = Optional.empty();
 
+        // Without a following operation, the injected value is not read
+        if (injectedOperationIndex + 1 >= testSequence.size()) {
+            return candidateLeaf;
+        }
+
         Operation createOperation = testSequence.get(injectedOperationIndex).getFuzzedOperation();
         Operation followingReadOperation = testSequence.get(injectedOperationIndex + 1).getFuzzedOperation();
         Operation previousReadOperation = null;
@@ -135,10 +145,16 @@ public class MassAssignmentOracle extends Oracle {
             if (operationHasOutputWithResourceIdentifier(createOperation)) {
                 resourceIdentifierVal = extractNewlyCreatedResourceIdentifier(createOperation);
             } else {
-                previousReadOperation = testSequence.get(injectedOperationIndex - 1).getFuzzedOperation();
+                int previousReadIndex = injectedOperationIndex - 1;
                 if (getCRUDSemantics(testSequence.get(injectedOperationIndex).getFuzzedOperation()).equals(OperationSemantics.UPDATE)) {
-                    previousReadOperation = testSequence.get(injectedOperationIndex - 3).getFuzzedOperation();
+                    previousReadIndex = injectedOperationIndex - 3;
                 }
+
+                // Without the list of resources before the creation, the created resource is unknown
+                if (previousReadIndex < 0) {
+                    return candidateLeaf;
+                }
+                previousReadOperation = testSequence.get(previousReadIndex).getFuzzedOperation();
                 resourceIdentifierVal = extractNewlyCreatedResourceIdentifier(previousReadOperation, followingReadOperation);
             }
         }
@@ -180,7 +196,8 @@ public class MassAssignmentOracle extends Oracle {
                     getElementWithIdentifierEqualTo(
                             getResponseBodyHigherLevelArray(followingReadOperation),
                             getResourceIdentifierName(followingReadOperation),
-                            resourceIdentifierVal.toString());
+                            resourceIdentifierVal == null ? null :
+                                    ObjectHelper.toStringWithoutDecimals(resourceIdentifierVal));
 
             if (newObject != null) {
                 for (LeafParameter leaf : getLeaves(newObject)) {
@@ -258,8 +275,8 @@ public class MassAssignmentOracle extends Oracle {
 
         for (Parameter element : array.getElements()) {
             for (LeafParameter leaf : getLeaves(element)) {
-                if (leaf.getName().equals(identifierName)) {
-                    identifiers.add(leaf.getConcreteValue().toString());
+                if (leaf.getName().equals(identifierName) && leaf.getConcreteValue() != null) {
+                    identifiers.add(ObjectHelper.toStringWithoutDecimals(leaf.getConcreteValue()));
                 }
             }
         }
@@ -268,9 +285,13 @@ public class MassAssignmentOracle extends Oracle {
     }
 
     private Parameter getElementWithIdentifierEqualTo(ArrayParameter array, ParameterName identifierName, String identifierValue) {
+        if (array == null || identifierName == null || identifierValue == null) {
+            return null;
+        }
         for (Parameter element : array.getElements()) {
             for (LeafParameter leaf : getLeaves(element)) {
-                if (leaf.getName().equals(identifierName) && leaf.getValue().toString().equals(identifierValue)) {
+                if (leaf.getName().equals(identifierName) && leaf.getConcreteValue() != null &&
+                        ObjectHelper.toStringWithoutDecimals(leaf.getConcreteValue()).equals(identifierValue)) {
                     return element;
                 }
             }
@@ -336,11 +357,12 @@ public class MassAssignmentOracle extends Oracle {
             if (diff.size() == 1) {
                 for (String value : diff) {
                     if (isNumeric(value)) {
-                        double numVal = Double.parseDouble(value);
-                        if (numVal % 1 == 0) {
+                        try {
                             return Integer.parseInt(value);
-                        } else {
-                            return numVal;
+                        } catch (NumberFormatException e) {
+
+                            // Keep the digits of the identifiers too big for an integer
+                            return Double.parseDouble(value) % 1 == 0 ? value : (Object) Double.parseDouble(value);
                         }
                     }
                     return value;

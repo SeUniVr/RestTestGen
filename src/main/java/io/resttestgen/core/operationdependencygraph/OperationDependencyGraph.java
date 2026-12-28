@@ -4,6 +4,7 @@ import io.resttestgen.boot.Configuration;
 import io.resttestgen.core.Environment;
 import io.resttestgen.core.datatype.NormalizedParameterName;
 import io.resttestgen.core.datatype.parameter.Parameter;
+import io.resttestgen.core.datatype.parameter.ParameterUtils;
 import io.resttestgen.core.openapi.OpenApi;
 import io.resttestgen.core.openapi.Operation;
 import org.apache.logging.log4j.LogManager;
@@ -74,6 +75,13 @@ public class OperationDependencyGraph {
 
     private void extractDataDependencies(OpenApi openAPI) {
 
+        // Compute all the names first, because sets use them to compare parameters
+        for (Operation operation : openAPI.getOperations()) {
+            operation.getReferenceLeaves().forEach(Parameter::getNormalizedName);
+            operation.getOutputParameters().values().forEach(body ->
+                    ParameterUtils.getReferenceLeaves(body).forEach(Parameter::getNormalizedName));
+        }
+
         // Get all the documented operations that have output parameters
         Set<Operation> sourceOperations = openAPI.getOperations().stream()
                 .filter(operation -> !operation.getOutputParametersSet().isEmpty())
@@ -95,13 +103,14 @@ public class OperationDependencyGraph {
 
                 // For each output parameter of source operation
                 for (Parameter outputParameter : sourceOperation.getOutputParametersSet()) {
-                    if (outputParameter.getNormalizedName() != null) {
+                    if (outputParameter.getNormalizedName() != null && !outputParameter.isExcludedFromResponses()) {
 
                         // For each input parameter of target operation
                         for (Parameter inputParameter : targetOperation.getReferenceLeaves()) {
 
                             // If input and output parameters have the same normalized name
-                            if (outputParameter.getNormalizedName().equals(inputParameter.getNormalizedName())) {
+                            if (outputParameter.getNormalizedName().equals(inputParameter.getNormalizedName()) &&
+                                    !inputParameter.isExcludedFromRequests()) {
 
                                 DependencyEdge edge = new DependencyEdge(outputParameter, inputParameter);
 

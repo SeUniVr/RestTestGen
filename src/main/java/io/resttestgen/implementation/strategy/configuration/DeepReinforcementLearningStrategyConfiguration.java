@@ -6,20 +6,11 @@ import java.util.List;
 
 public class DeepReinforcementLearningStrategyConfiguration extends StrategyConfiguration {
 
-    private long timeBudget = 3700;
     private List<String> namedPipesPaths = List.of("/app", "./src/main/python/deeprest");
     private boolean disableDrl = false;
     private boolean intensification = true;
     private int intensificationProbability = 2; // 0-100
     private String fuzzer = "experience"; // "experience" or "nominal"
-
-    public long getTimeBudget() {
-        return timeBudget;
-    }
-
-    public void setTimeBudget(long timeBudget) {
-        this.timeBudget = timeBudget;
-    }
 
     public List<String> getNamedPipesPath() {
         return namedPipesPaths;
@@ -45,7 +36,7 @@ public class DeepReinforcementLearningStrategyConfiguration extends StrategyConf
         this.intensification = intensification;
     }
 
-    public double getIntensificationProbability() {
+    public int getIntensificationProbability() {
         return intensificationProbability;
     }
 

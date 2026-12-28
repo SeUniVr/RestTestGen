@@ -2,6 +2,7 @@ package io.resttestgen.core.datatype.rule;
 
 import io.resttestgen.core.datatype.ParameterName;
 import io.resttestgen.core.openapi.Operation;
+import io.resttestgen.core.testing.TestRunner;
 import io.resttestgen.core.testing.TestSequence;
 import io.resttestgen.core.testing.parametervalueprovider.ParameterValueProviderCachedFactory;
 import io.resttestgen.implementation.helper.InterParameterDependenciesHelper;
@@ -111,10 +112,11 @@ public class RequiresRule extends Rule {
         stepTwoIpdHelper.applyStatementToOperation(condition);
         stepTwoIpdHelper.applyNegationOfStatementToOperation(statement);
 
-        testRunner.run(fineValidationStepOneSequence);
-        testRunner.run(fineValidationStepTwoSequence);
+        TestRunner.getInstance().run(fineValidationStepOneSequence);
+        TestRunner.getInstance().run(fineValidationStepTwoSequence);
 
-        boolean validated = fineValidationStepOneSequence.getFirst().getResponseStatusCode().isSuccessful() &&
+        boolean validated = fineValidationStepOneSequence.isExecuted() && fineValidationStepTwoSequence.isExecuted() &&
+                fineValidationStepOneSequence.getFirst().getResponseStatusCode().isSuccessful() &&
                 !fineValidationStepTwoSequence.getFirst().getResponseStatusCode().isSuccessful();
 
         return validated ? Set.of(this) : Set.of();

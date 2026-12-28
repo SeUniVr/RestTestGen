@@ -46,6 +46,7 @@ public class RefillValueOperationMutator extends OperationMutator {
             return operation;
         }
 
+        LeafParameter previous = (LeafParameter) refillableParameter.get().deepClone();
         String oldValue = refillableParameter.get().getConcreteValue().toString();
         String newValue = refillableParameter.get().getConcreteValue().toString();
         int attempts = 10;
@@ -57,6 +58,12 @@ public class RefillValueOperationMutator extends OperationMutator {
             } else {
                 refillableParameter.get().setValueWithProvider(ParameterValueProviderCachedFactory.getParameterValueProvider(ParameterValueProviderType.ENUM_AND_EXAMPLE_PRIORITY));
             }
+
+            // Parameters without type also accept null, that is not a new value
+            if (refillableParameter.get().getConcreteValue() == null) {
+                refillableParameter.get().copyValueFrom(previous);
+            }
+
             newValue = refillableParameter.get().getConcreteValue().toString();
             attempts--;
         }
@@ -67,7 +74,7 @@ public class RefillValueOperationMutator extends OperationMutator {
     }
 
     private List<LeafParameter> findRefillableParameters(Operation operation) {
-        return operation.getLeaves().stream().filter(LeafParameter::hasValue).collect(Collectors.toList());
+        return operation.getLeaves().stream().filter(l -> l.getConcreteValue() != null).collect(Collectors.toList());
     }
 
     @Override
